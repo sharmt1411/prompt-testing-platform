@@ -53,9 +53,37 @@
       <div class="chat-columns">
         <div class="chat-column" v-for="modelId in selectedModelIds" :key="modelId">
           <!-- 列头 -->
-          <div class="chat-column-header">
-            <span class="chat-column-title">{{ getModelName(modelId) }}</span>
-            <span class="badge badge-primary" style="font-size: 10px;">{{ getModelDetail(modelId) }}</span>
+          <div class="chat-column-header" style="justify-content: space-between;">
+            <div>
+              <span class="chat-column-title">{{ getModelName(modelId) }}</span>
+              <span class="badge badge-primary" style="font-size: 10px; margin-left: 6px;">{{ getModelDetail(modelId) }}</span>
+            </div>
+            <div style="display: flex; gap: 6px;">
+              <button class="btn-icon btn-sm" @click="openSaveToDataset(modelId)" title="存为数据集用例" style="font-size: 14px;">📥</button>
+              <button class="btn-icon btn-sm" @click="ensureState(modelId).showConfig = !ensureState(modelId).showConfig" title="覆盖模型设置" style="font-size: 14px;">⚙️</button>
+            </div>
+          </div>
+
+          <!-- 模型覆盖设置面板 -->
+          <div v-if="ensureState(modelId).showConfig" style="padding: 12px; border-bottom: 1px solid var(--border-color); background: var(--bg-color); font-size: 12px;">
+            <div style="margin-bottom: 10px;">
+              <div style="display: flex; justify-content: space-between; margin-bottom: 4px; color: var(--text-secondary);">
+                <span>温度 (Temperature)</span>
+                <span>{{ ensureState(modelId).config.temperature }}</span>
+              </div>
+              <input type="range" v-model.number="ensureState(modelId).config.temperature" min="0" max="2" step="0.1" style="width: 100%;" />
+            </div>
+            <div style="margin-bottom: 10px;">
+              <div style="display: flex; justify-content: space-between; margin-bottom: 4px; color: var(--text-secondary);">
+                <span>Top-P</span>
+                <span>{{ ensureState(modelId).config.top_p }}</span>
+              </div>
+              <input type="range" v-model.number="ensureState(modelId).config.top_p" min="0" max="1" step="0.05" style="width: 100%;" />
+            </div>
+            <div style="display: flex; align-items: center; justify-content: space-between; color: var(--text-secondary);">
+              <span>思考模式 (Thinking)</span>
+              <div class="toggle" :class="{ active: ensureState(modelId).config.thinking }" @click="ensureState(modelId).config.thinking = !ensureState(modelId).config.thinking"></div>
+            </div>
           </div>
 
           <!-- 消息列表 -->
@@ -158,6 +186,62 @@
         </div>
       </div>
     </template>
+
+    <!-- 保存历史记录弹窗 -->
+    <div v-if="showSaveHistoryModal" class="modal-overlay">
+      <div class="modal">
+        <h3 style="margin-top: 0;">保存对话记录</h3>
+        <div class="form-group">
+          <label class="form-label">对话/样本名称</label>
+          <input type="text" class="form-input" v-model="saveHistoryForm.name" placeholder="请输入名称" />
+        </div>
+        <div class="form-group" style="display: flex; align-items: center; gap: 8px;">
+          <input type="checkbox" v-model="saveHistoryForm.saveToDataset" id="saveToDataset" />
+          <label for="saveToDataset" style="margin: 0; font-size: 13px; cursor: pointer;">
+            同时保存到数据集
+          </label>
+        </div>
+        
+        <template v-if="saveHistoryForm.saveToDataset">
+          <div class="form-group">
+            <label class="form-label">目标数据集</label>
+            <select class="form-input" v-model="saveHistoryForm.datasetId">
+              <option value="" disabled>请选择...</option>
+              <option v-for="ds in allDatasets" :key="ds.id" :value="ds.id">{{ ds.name }}</option>
+            </select>
+          </div>
+        </template>
+        
+        <div class="modal-actions">
+          <button class="btn btn-secondary" @click="showSaveHistoryModal = false">取消</button>
+          <button class="btn btn-primary" @click="confirmSaveHistory">保存</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 保存为数据集用例弹窗 -->
+    <div v-if="showSaveDatasetModal" class="modal-overlay">
+      <div class="modal">
+        <h3 style="margin-top: 0;">保存为测试用例</h3>
+        <div class="form-group">
+          <label class="form-label">目标数据集</label>
+          <select class="form-input" v-model="saveDatasetForm.datasetId">
+            <option value="" disabled>请选择...</option>
+            <option v-for="ds in allDatasets" :key="ds.id" :value="ds.id">{{ ds.name }}</option>
+          </select>
+        </div>
+        <div class="form-group" style="display: flex; align-items: center; gap: 8px;">
+          <input type="checkbox" v-model="saveDatasetForm.useLastAsExpected" id="useLastAsExpected" />
+          <label for="useLastAsExpected" style="margin: 0; font-size: 13px; cursor: pointer;">
+            将最后一条助手回复设为预期答案 (Expected Answer)
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-secondary" @click="showSaveDatasetModal = false">取消</button>
+          <button class="btn btn-primary" @click="confirmSaveToDataset">保存</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -180,7 +264,18 @@ const chatStates = reactive({}) // { modelId: { messages: [], streaming: false, 
 
 function ensureState(modelId) {
   if (!chatStates[modelId]) {
-    chatStates[modelId] = { messages: [], streaming: false, streamContent: '' }
+    const defaultModel = allModels.value.find(m => m.id === modelId)
+    chatStates[modelId] = { 
+      messages: [], 
+      streaming: false, 
+      streamContent: '',
+      showConfig: false,
+      config: {
+        temperature: defaultModel ? defaultModel.temperature : 1.0,
+        top_p: defaultModel ? defaultModel.top_p : 1.0,
+        thinking: defaultModel ? defaultModel.thinking : false,
+      }
+    }
   }
   return chatStates[modelId]
 }
@@ -247,7 +342,13 @@ async function streamResponse(modelId) {
 
   const messages = state.messages.map(m => ({ role: m.role, content: m.content }))
 
-  await streamChatSSE('/api/chat/send', { model_id: modelId, messages }, {
+  await streamChatSSE('/api/chat/send', { 
+    model_id: modelId, 
+    messages,
+    temperature: state.config.temperature,
+    top_p: state.config.top_p,
+    thinking: state.config.thinking
+  }, {
     onToken(token) {
       state.streamContent += token
       scrollToBottom(modelId)
@@ -318,19 +419,112 @@ function clearAll() {
   }
 }
 
-// 保存对话
+// 保存对话相关逻辑
+const showSaveHistoryModal = ref(false)
+const saveHistoryForm = ref({
+  name: '',
+  saveToDataset: false,
+  datasetId: ''
+})
+
 async function saveCurrentChat() {
+  if (selectedModelIds.value.length === 0) {
+    showToast('请先选择模型', 'error')
+    return
+  }
+  let hasMessages = false
+  for (const modelId of selectedModelIds.value) {
+    if (ensureState(modelId).messages.length > 0) hasMessages = true
+  }
+  if (!hasMessages) {
+    showToast('当前没有可保存的对话', 'error')
+    return
+  }
+  
+  saveHistoryForm.value = {
+    name: '测试对话 ' + new Date().toLocaleString('zh-CN'),
+    saveToDataset: false,
+    datasetId: ''
+  }
+  try {
+    allDatasets.value = await api.getDatasets()
+    showSaveHistoryModal.value = true
+  } catch(e) {
+    showToast(e.message, 'error')
+  }
+}
+
+async function confirmSaveHistory() {
   try {
     for (const modelId of selectedModelIds.value) {
       const state = ensureState(modelId)
       if (state.messages.length === 0) continue
+      
+      const convName = selectedModelIds.value.length > 1 
+        ? `${saveHistoryForm.value.name} - ${getModelName(modelId)}`
+        : saveHistoryForm.value.name
+        
       await api.saveConversation({
-        name: `${getModelName(modelId)} - ${new Date().toLocaleString()}`,
+        name: convName,
         model_id: modelId,
         messages: state.messages.map(m => ({ role: m.role, content: m.content })),
       })
+      
+      if (saveHistoryForm.value.saveToDataset && saveHistoryForm.value.datasetId) {
+        await api.createDatasetItem(saveHistoryForm.value.datasetId, {
+          messages: state.messages.map(m => ({ role: m.role, content: m.content })),
+          expected_answer: "",
+          variables: {}
+        })
+      }
     }
-    showToast('对话已保存')
+    showToast('保存成功')
+    showSaveHistoryModal.value = false
+  } catch(e) {
+    showToast(e.message, 'error')
+  }
+}
+
+// 保存为数据集用例逻辑
+const allDatasets = ref([])
+const showSaveDatasetModal = ref(false)
+const saveDatasetForm = ref({ datasetId: '', useLastAsExpected: true, modelId: '' })
+
+async function openSaveToDataset(modelId) {
+  saveDatasetForm.value.modelId = modelId
+  saveDatasetForm.value.datasetId = ''
+  saveDatasetForm.value.useLastAsExpected = true
+  try {
+    allDatasets.value = await api.getDatasets()
+    showSaveDatasetModal.value = true
+  } catch (e) {
+    showToast(e.message, 'error')
+  }
+}
+
+async function confirmSaveToDataset() {
+  if (!saveDatasetForm.value.datasetId) return showToast('请选择数据集', 'error')
+  const state = ensureState(saveDatasetForm.value.modelId)
+  if (state.messages.length === 0) return showToast('当前对话为空', 'error')
+
+  let msgs = [...state.messages]
+  let expected = ''
+  
+  // 提取纯文本内容，去掉 stats 等附加信息
+  msgs = msgs.map(m => ({ role: m.role, content: m.content }))
+
+  if (saveDatasetForm.value.useLastAsExpected && msgs[msgs.length - 1].role === 'assistant') {
+    expected = msgs.pop().content
+  }
+
+  try {
+    await api.createDatasetItem(saveDatasetForm.value.datasetId, {
+      messages: msgs,
+      expected_answer: expected,
+      variables: {}
+    })
+    showToast('成功保存到数据集！')
+    showSaveDatasetModal.value = false
   } catch (e) {
     showToast(e.message, 'error')
   }

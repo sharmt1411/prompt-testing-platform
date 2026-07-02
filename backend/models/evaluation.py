@@ -26,6 +26,7 @@ class EvalResultItem(BaseModel):
     passed: bool
     reason: str = ""
     stats: Optional[dict] = None
+    prompt_msgs: Optional[List[dict]] = None
 
 
 class EvalTaskResponse(BaseModel):

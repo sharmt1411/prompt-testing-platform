@@ -12,6 +12,11 @@ const routes = [
     component: () => import('../views/EvalView.vue'),
   },
   {
+    path: '/eval/:id',
+    name: 'EvalReport',
+    component: () => import('../views/EvalReportView.vue'),
+  },
+  {
     path: '/datasets',
     name: 'Datasets',
     component: () => import('../views/DatasetView.vue'),

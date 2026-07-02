@@ -14,6 +14,9 @@ class ChatSendRequest(BaseModel):
     model_id: str
     messages: List[MessageData]
     conversation_id: Optional[str] = None
+    temperature: Optional[float] = None
+    top_p: Optional[float] = None
+    thinking: Optional[bool] = None
 
 
 class MessageUpdate(BaseModel):
@@ -24,6 +27,9 @@ class RegenerateRequest(BaseModel):
     model_id: str
     messages: List[MessageData]  # 截取到当前节点的历史消息
     conversation_id: Optional[str] = None
+    temperature: Optional[float] = None
+    top_p: Optional[float] = None
+    thinking: Optional[bool] = None
 
 
 class ConversationCreate(BaseModel):

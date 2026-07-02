@@ -4,10 +4,25 @@ OpenAI Chat 格式适配器
 """
 import json
 import time
+import os
+import logging
+from logging.handlers import RotatingFileHandler
 from typing import AsyncGenerator, List, Optional
 import httpx
 
 from backend.services.llm.base import BaseLLMAdapter, ChatMessage, ChatResponse, ChatStats
+from config import DATA_DIR
+
+# 初始化请求日志记录器
+llm_req_logger = logging.getLogger("llm_requests")
+llm_req_logger.setLevel(logging.INFO)
+if not llm_req_logger.handlers:
+    os.makedirs(DATA_DIR, exist_ok=True)
+    log_file = os.path.join(DATA_DIR, "llm_requests.log")
+    handler = RotatingFileHandler(log_file, maxBytes=10*1024*1024, backupCount=5, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s - %(message)s"))
+    llm_req_logger.addHandler(handler)
+    llm_req_logger.propagate = False
 
 
 class OpenAIChatAdapter(BaseLLMAdapter):
@@ -34,14 +49,31 @@ class OpenAIChatAdapter(BaseLLMAdapter):
             "top_p": self.top_p,
             "stream": stream,
         }
+        
+        # 显式关闭思考模式的兼容处理
+        if not self.thinking:
+            body["thinking"] = {"type": "disabled"}
+            body["enable_thinking"] = False
+            
         if stream:
             body["stream_options"] = {"include_usage": True}
+            
         return body
 
     async def chat(self, messages: List[ChatMessage]) -> ChatResponse:
         """非流式对话"""
         url = f"{self.base_url}/chat/completions"
         body = self._build_body(messages, stream=False)
+
+        req_log = {
+            "type": "request",
+            "timestamp": time.time(),
+            "url": url,
+            "model": self.model_name,
+            "stream": False,
+            "request_body": body,
+        }
+        llm_req_logger.info(json.dumps(req_log, ensure_ascii=False))
 
         start_time = time.time()
         async with httpx.AsyncClient(timeout=120.0) as client:
@@ -64,12 +96,38 @@ class OpenAIChatAdapter(BaseLLMAdapter):
             tokens_per_minute=self._calculate_tpm(output_tokens, total_time),
         )
 
+        print(f"\n{'='*40}")
+        print(f"[非流式完成] Model: {self.model_name}")
+        print(f"总耗时: {stats.total_time:.2f}s")
+        print(f"TPM: {stats.tokens_per_minute}")
+        print(f"{'='*40}\n")
+        
+        res_log = {
+            "type": "response",
+            "timestamp": time.time(),
+            "model": self.model_name,
+            "stream": False,
+            "response_content": content,
+            "performance": stats.to_dict()
+        }
+        llm_req_logger.info(json.dumps(res_log, ensure_ascii=False))
+
         return ChatResponse(content=content, stats=stats)
 
     async def chat_stream(self, messages: List[ChatMessage]) -> AsyncGenerator[str, None]:
         """流式对话"""
         url = f"{self.base_url}/chat/completions"
         body = self._build_body(messages, stream=True)
+
+        req_log = {
+            "type": "request",
+            "timestamp": time.time(),
+            "url": url,
+            "model": self.model_name,
+            "stream": True,
+            "request_body": body,
+        }
+        llm_req_logger.info(json.dumps(req_log, ensure_ascii=False))
 
         start_time = time.time()
         first_token_time = None
@@ -111,6 +169,15 @@ class OpenAIChatAdapter(BaseLLMAdapter):
                     if content:
                         if first_token_time is None:
                             first_token_time = time.time() - start_time
+                        
+                        chunk_log = {
+                            "type": "response_chunk",
+                            "timestamp": time.time(),
+                            "model": self.model_name,
+                            "content": content
+                        }
+                        llm_req_logger.info(json.dumps(chunk_log, ensure_ascii=False))
+                        
                         yield content
 
         # 发送统计信息
@@ -122,4 +189,21 @@ class OpenAIChatAdapter(BaseLLMAdapter):
             output_tokens=output_tokens,
             tokens_per_minute=self._calculate_tpm(output_tokens, total_time),
         )
+        
+        print(f"\n{'='*40}")
+        print(f"[流式完成] Model: {self.model_name}")
+        print(f"首Token耗时: {stats.first_token_time:.2f}s")
+        print(f"总耗时: {stats.total_time:.2f}s")
+        print(f"TPM: {stats.tokens_per_minute}")
+        print(f"{'='*40}\n")
+        
+        done_log = {
+            "type": "response_done",
+            "timestamp": time.time(),
+            "model": self.model_name,
+            "stream": True,
+            "performance": stats.to_dict()
+        }
+        llm_req_logger.info(json.dumps(done_log, ensure_ascii=False))
+        
         yield f"[STATS]{json.dumps(stats.to_dict())}"

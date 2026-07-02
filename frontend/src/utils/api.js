@@ -1,7 +1,7 @@
 /**
  * API 请求工具
  */
-const BASE_URL = '/api'
+const BASE_URL = 'http://127.0.0.1:8765/api'
 
 export async function request(path, options = {}) {
   const url = `${BASE_URL}${path}`
@@ -55,6 +55,24 @@ export const api = {
   // Chat (SSE - handled separately)
   chatStreamUrl: `${BASE_URL}/chat/send`,
   regenerateStreamUrl: `${BASE_URL}/chat/regenerate`,
+
+  // Datasets
+  getDatasets: () => request('/datasets'),
+  getDataset: (id) => request(`/datasets/${id}`),
+  createDataset: (data) => request('/datasets', { method: 'POST', body: data }),
+  updateDataset: (id, data) => request(`/datasets/${id}`, { method: 'PUT', body: data }),
+  deleteDataset: (id) => request(`/datasets/${id}`, { method: 'DELETE' }),
+  
+  // Dataset Items
+  createDatasetItem: (datasetId, data) => request(`/datasets/${datasetId}/items`, { method: 'POST', body: data }),
+  updateDatasetItem: (datasetId, itemId, data) => request(`/datasets/${datasetId}/items/${itemId}`, { method: 'PUT', body: data }),
+  deleteDatasetItem: (datasetId, itemId) => request(`/datasets/${datasetId}/items/${itemId}`, { method: 'DELETE' }),
+
+  // Evaluation
+  startEvalTask: (data) => request('/eval/start', { method: 'POST', body: data }),
+  getEvalTasks: () => request('/eval/tasks'),
+  getEvalTask: (id) => request(`/eval/tasks/${id}`),
+  deleteEvalTask: (id) => request(`/eval/tasks/${id}`, { method: 'DELETE' }),
 }
 
 /**
@@ -165,8 +183,8 @@ export async function streamChatSSE(url, body, callbacks) {
 
       buffer += decoder.decode(value, { stream: true })
 
-      // 按双换行分割 SSE 事件
-      const events = buffer.split('\n\n')
+      // 按双换行分割 SSE 事件，兼容 \r\n
+      const events = buffer.split(/\r?\n\r?\n/)
       buffer = events.pop() || ''
 
       for (const eventBlock of events) {

@@ -23,7 +23,13 @@ from backend.services.llm.openai_chat import OpenAIChatAdapter
 router = APIRouter(prefix="/api", tags=["Chat"])
 
 
-async def _get_llm_adapter(model_id: str, db: aiosqlite.Connection):
+async def get_llm_adapter(
+    model_id: str, 
+    db: aiosqlite.Connection,
+    override_temp: float = None,
+    override_top_p: float = None,
+    override_thinking: bool = None
+):
     """根据模型 ID 创建对应的 LLM 适配器"""
     cursor = await db.execute("SELECT * FROM models WHERE id = ?", (model_id,))
     model = await cursor.fetchone()
@@ -43,9 +49,9 @@ async def _get_llm_adapter(model_id: str, db: aiosqlite.Connection):
         "api_key": api_key,
         "model_name": model["model_name"],
         "base_url": base_url,
-        "temperature": model["temperature"],
-        "top_p": model["top_p"],
-        "thinking": bool(model["thinking"]),
+        "temperature": override_temp if override_temp is not None else model["temperature"],
+        "top_p": override_top_p if override_top_p is not None else model["top_p"],
+        "thinking": override_thinking if override_thinking is not None else bool(model["thinking"]),
     }
 
     if api_format == "openai_chat":
@@ -66,7 +72,7 @@ async def chat_send(data: ChatSendRequest, db: aiosqlite.Connection = Depends(ge
     """
     发送消息并获取流式响应（SSE）
     """
-    adapter = await _get_llm_adapter(data.model_id, db)
+    adapter = await get_llm_adapter(data.model_id, db, data.temperature, data.top_p, data.thinking)
     messages = [ChatMessage(role=m.role, content=m.content) for m in data.messages]
 
     async def event_stream():
@@ -97,7 +103,7 @@ async def chat_send(data: ChatSendRequest, db: aiosqlite.Connection = Depends(ge
 @router.post("/chat/regenerate")
 async def chat_regenerate(data: RegenerateRequest, db: aiosqlite.Connection = Depends(get_db)):
     """从指定节点重新生成（流式 SSE）"""
-    adapter = await _get_llm_adapter(data.model_id, db)
+    adapter = await get_llm_adapter(data.model_id, db, data.temperature, data.top_p, data.thinking)
     messages = [ChatMessage(role=m.role, content=m.content) for m in data.messages]
 
     async def event_stream():

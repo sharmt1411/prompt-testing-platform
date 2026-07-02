@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.database import init_db
-from backend.routers import keys, models, chat, settings
+from backend.routers import keys, models, chat, settings, datasets, evaluation
 import config
 
 
@@ -40,6 +40,8 @@ app.include_router(keys.router)
 app.include_router(models.router)
 app.include_router(chat.router)
 app.include_router(settings.router)
+app.include_router(datasets.router)
+app.include_router(evaluation.router)
 
 
 # 静态文件托管（前端打包产物）
