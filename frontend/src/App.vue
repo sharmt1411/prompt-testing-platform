@@ -1,0 +1,73 @@
+<template>
+  <div class="app-layout">
+    <!-- 侧边栏 -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <div class="sidebar-logo">
+          <div class="logo-icon">⚡</div>
+          <span>Prompt Lab</span>
+        </div>
+      </div>
+      <nav class="sidebar-nav">
+        <router-link
+          v-for="item in navItems"
+          :key="item.path"
+          :to="item.path"
+          class="nav-item"
+          active-class="active"
+        >
+          <span class="nav-icon">{{ item.icon }}</span>
+          <span>{{ item.label }}</span>
+        </router-link>
+      </nav>
+      <div style="padding: 12px 8px; border-top: 1px solid var(--border-color);">
+        <div style="font-size: 11px; color: var(--text-muted); text-align: center;">
+          Prompt Lab v0.1
+        </div>
+      </div>
+    </aside>
+
+    <!-- 主内容区 -->
+    <main class="main-content">
+      <router-view />
+    </main>
+
+    <!-- Toast 通知 -->
+    <div class="toast-container">
+      <div
+        v-for="(toast, i) in toasts"
+        :key="i"
+        class="toast"
+        :class="`toast-${toast.type}`"
+      >
+        {{ toast.message }}
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { ref, provide } from 'vue'
+
+const navItems = [
+  { path: '/', icon: '💬', label: '对话测试' },
+  { path: '/eval', icon: '📊', label: '评测对比' },
+  { path: '/datasets', icon: '📂', label: '数据集' },
+  { path: '/history', icon: '🕐', label: '历史记录' },
+  { path: '/settings', icon: '⚙️', label: '设置' },
+]
+
+// Toast 通知系统
+const toasts = ref([])
+
+function showToast(message, type = 'success') {
+  const toast = { message, type }
+  toasts.value.push(toast)
+  setTimeout(() => {
+    const idx = toasts.value.indexOf(toast)
+    if (idx > -1) toasts.value.splice(idx, 1)
+  }, 3000)
+}
+
+provide('showToast', showToast)
+</script>

@@ -1,0 +1,215 @@
+/**
+ * API 请求工具
+ */
+const BASE_URL = '/api'
+
+export async function request(path, options = {}) {
+  const url = `${BASE_URL}${path}`
+  const config = {
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+    ...options,
+  }
+
+  if (config.body && typeof config.body === 'object') {
+    config.body = JSON.stringify(config.body)
+  }
+
+  const response = await fetch(url, config)
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: '请求失败' }))
+    throw new Error(error.detail || `HTTP ${response.status}`)
+  }
+
+  return response.json()
+}
+
+export const api = {
+  // API Keys
+  getKeys: () => request('/keys'),
+  createKey: (data) => request('/keys', { method: 'POST', body: data }),
+  updateKey: (id, data) => request(`/keys/${id}`, { method: 'PUT', body: data }),
+  deleteKey: (id) => request(`/keys/${id}`, { method: 'DELETE' }),
+
+  // Models
+  getModels: () => request('/models'),
+  createModel: (data) => request('/models', { method: 'POST', body: data }),
+  updateModel: (id, data) => request(`/models/${id}`, { method: 'PUT', body: data }),
+  deleteModel: (id) => request(`/models/${id}`, { method: 'DELETE' }),
+
+  // Conversations
+  getConversations: () => request('/conversations'),
+  getConversation: (id) => request(`/conversations/${id}`),
+  saveConversation: (data) => request('/conversations', { method: 'POST', body: data }),
+  deleteConversation: (id) => request(`/conversations/${id}`, { method: 'DELETE' }),
+  updateMessage: (convId, msgId, data) =>
+    request(`/conversations/${convId}/messages/${msgId}`, { method: 'PUT', body: data }),
+
+  // Settings
+  getSettings: () => request('/settings'),
+  updateSettings: (data) => request('/settings', { method: 'PUT', body: data }),
+
+  // Chat (SSE - handled separately)
+  chatStreamUrl: `${BASE_URL}/chat/send`,
+  regenerateStreamUrl: `${BASE_URL}/chat/regenerate`,
+}
+
+/**
+ * SSE 流式请求
+ */
+export async function streamChat(url, body, callbacks) {
+  const { onToken, onStats, onDone, onError } = callbacks
+
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ detail: '请求失败' }))
+      onError?.(error.detail || `HTTP ${response.status}`)
+      return
+    }
+
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() || ''
+
+      for (const line of lines) {
+        if (line.startsWith('data: ')) {
+          try {
+            const data = JSON.parse(line.slice(6))
+            if (data.content) {
+              onToken?.(data.content)
+            }
+          } catch (e) {
+            // ignore parse errors
+          }
+        } else if (line.startsWith('event: stats')) {
+          // 下一行是 stats 数据
+        } else if (line.startsWith('event: done')) {
+          onDone?.()
+        } else if (line.startsWith('event: error')) {
+          // 下一行是 error 数据
+        } else if (line.startsWith('data: ') && buffer.includes('stats')) {
+          // handled above
+        }
+
+        // 处理 event 后面的 data 行
+        if (line.startsWith('data: ') && lines.length > 0) {
+          // Stats data parsing
+        }
+      }
+    }
+
+    // 处理剩余的 buffer
+    if (buffer.trim()) {
+      const lines = buffer.split('\n')
+      for (const line of lines) {
+        if (line.startsWith('data: ')) {
+          try {
+            const data = JSON.parse(line.slice(6))
+            if (data.content) onToken?.(data.content)
+            if (data.error) onError?.(data.error)
+          } catch (e) {}
+        }
+      }
+    }
+
+    onDone?.()
+  } catch (error) {
+    onError?.(error.message)
+  }
+}
+
+/**
+ * 更完善的 SSE 流式请求处理
+ */
+export async function streamChatSSE(url, body, callbacks) {
+  const { onToken, onStats, onDone, onError } = callbacks
+
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ detail: '请求失败' }))
+      onError?.(error.detail || `HTTP ${response.status}`)
+      return
+    }
+
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    let currentEvent = 'message'
+
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+
+      buffer += decoder.decode(value, { stream: true })
+
+      // 按双换行分割 SSE 事件
+      const events = buffer.split('\n\n')
+      buffer = events.pop() || ''
+
+      for (const eventBlock of events) {
+        const lines = eventBlock.split('\n')
+        let eventType = 'message'
+        let eventData = ''
+
+        for (const line of lines) {
+          if (line.startsWith('event: ')) {
+            eventType = line.slice(7).trim()
+          } else if (line.startsWith('data: ')) {
+            eventData = line.slice(6)
+          }
+        }
+
+        if (!eventData) continue
+
+        try {
+          if (eventType === 'stats') {
+            const stats = JSON.parse(eventData)
+            onStats?.(stats)
+          } else if (eventType === 'done') {
+            onDone?.()
+            return
+          } else if (eventType === 'error') {
+            const errData = JSON.parse(eventData)
+            onError?.(errData.error)
+            return
+          } else {
+            // 默认 message 事件 → token
+            const data = JSON.parse(eventData)
+            if (data.content) {
+              onToken?.(data.content)
+            }
+          }
+        } catch (e) {
+          // ignore parse errors
+        }
+      }
+    }
+
+    onDone?.()
+  } catch (error) {
+    onError?.(error.message)
+  }
+}

@@ -1,0 +1,254 @@
+"""
+对话测试路由
+"""
+import json
+import uuid
+from datetime import datetime, timezone
+from typing import List
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
+import aiosqlite
+
+from backend.database import get_db
+from backend.models.conversation import (
+    ChatSendRequest, RegenerateRequest, ConversationCreate,
+    MessageUpdate, MessageResponse, ConversationResponse,
+    ConversationListItem, MessageData,
+)
+from backend.utils.crypto import decrypt_key
+from backend.services.llm.base import ChatMessage
+from backend.services.llm.openai_chat import OpenAIChatAdapter
+
+router = APIRouter(prefix="/api", tags=["Chat"])
+
+
+async def _get_llm_adapter(model_id: str, db: aiosqlite.Connection):
+    """根据模型 ID 创建对应的 LLM 适配器"""
+    cursor = await db.execute("SELECT * FROM models WHERE id = ?", (model_id,))
+    model = await cursor.fetchone()
+    if not model:
+        raise HTTPException(status_code=404, detail="模型配置不存在")
+
+    cursor = await db.execute("SELECT * FROM api_keys WHERE id = ?", (model["api_key_id"],))
+    api_key_row = await cursor.fetchone()
+    if not api_key_row:
+        raise HTTPException(status_code=404, detail="关联的 API Key 不存在")
+
+    api_key = decrypt_key(api_key_row["encrypted_key"])
+    base_url = api_key_row["base_url"]
+    api_format = model["api_format"]
+
+    adapter_kwargs = {
+        "api_key": api_key,
+        "model_name": model["model_name"],
+        "base_url": base_url,
+        "temperature": model["temperature"],
+        "top_p": model["top_p"],
+        "thinking": bool(model["thinking"]),
+    }
+
+    if api_format == "openai_chat":
+        return OpenAIChatAdapter(**adapter_kwargs)
+    # 后续阶段支持更多格式
+    # elif api_format == "openai_response":
+    #     return OpenAIResponseAdapter(**adapter_kwargs)
+    # elif api_format == "gemini":
+    #     return GeminiAdapter(**adapter_kwargs)
+    # elif api_format == "anthropic":
+    #     return AnthropicAdapter(**adapter_kwargs)
+    else:
+        raise HTTPException(status_code=400, detail=f"暂不支持的 API 格式: {api_format}")
+
+
+@router.post("/chat/send")
+async def chat_send(data: ChatSendRequest, db: aiosqlite.Connection = Depends(get_db)):
+    """
+    发送消息并获取流式响应（SSE）
+    """
+    adapter = await _get_llm_adapter(data.model_id, db)
+    messages = [ChatMessage(role=m.role, content=m.content) for m in data.messages]
+
+    async def event_stream():
+        try:
+            async for chunk in adapter.chat_stream(messages):
+                if chunk.startswith("[STATS]"):
+                    # 发送统计信息事件
+                    stats_json = chunk[7:]
+                    yield f"event: stats\ndata: {stats_json}\n\n"
+                else:
+                    # 发送内容 token
+                    yield f"data: {json.dumps({'content': chunk})}\n\n"
+            yield "event: done\ndata: {}\n\n"
+        except Exception as e:
+            yield f"event: error\ndata: {json.dumps({'error': str(e)})}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.post("/chat/regenerate")
+async def chat_regenerate(data: RegenerateRequest, db: aiosqlite.Connection = Depends(get_db)):
+    """从指定节点重新生成（流式 SSE）"""
+    adapter = await _get_llm_adapter(data.model_id, db)
+    messages = [ChatMessage(role=m.role, content=m.content) for m in data.messages]
+
+    async def event_stream():
+        try:
+            async for chunk in adapter.chat_stream(messages):
+                if chunk.startswith("[STATS]"):
+                    stats_json = chunk[7:]
+                    yield f"event: stats\ndata: {stats_json}\n\n"
+                else:
+                    yield f"data: {json.dumps({'content': chunk})}\n\n"
+            yield "event: done\ndata: {}\n\n"
+        except Exception as e:
+            yield f"event: error\ndata: {json.dumps({'error': str(e)})}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+# ========== 对话历史管理 ==========
+
+@router.get("/conversations", response_model=list[ConversationListItem])
+async def list_conversations(db: aiosqlite.Connection = Depends(get_db)):
+    """获取对话历史列表"""
+    cursor = await db.execute("""
+        SELECT c.*, COUNT(m.id) as message_count
+        FROM conversations c
+        LEFT JOIN messages m ON m.conversation_id = c.id
+        GROUP BY c.id
+        ORDER BY c.updated_at DESC
+    """)
+    rows = await cursor.fetchall()
+    return [
+        ConversationListItem(
+            id=row["id"],
+            name=row["name"],
+            model_id=row["model_id"],
+            message_count=row["message_count"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+        )
+        for row in rows
+    ]
+
+
+@router.get("/conversations/{conv_id}", response_model=ConversationResponse)
+async def get_conversation(conv_id: str, db: aiosqlite.Connection = Depends(get_db)):
+    """获取单个对话详情"""
+    cursor = await db.execute("SELECT * FROM conversations WHERE id = ?", (conv_id,))
+    conv = await cursor.fetchone()
+    if not conv:
+        raise HTTPException(status_code=404, detail="对话不存在")
+
+    cursor = await db.execute(
+        "SELECT * FROM messages WHERE conversation_id = ? ORDER BY order_index",
+        (conv_id,),
+    )
+    msgs = await cursor.fetchall()
+
+    return ConversationResponse(
+        id=conv["id"],
+        name=conv["name"],
+        model_id=conv["model_id"],
+        messages=[
+            MessageResponse(
+                id=m["id"],
+                role=m["role"],
+                content=m["content"],
+                order_index=m["order_index"],
+                stats=json.loads(m["stats"]) if m["stats"] else None,
+                created_at=m["created_at"],
+            )
+            for m in msgs
+        ],
+        created_at=conv["created_at"],
+        updated_at=conv["updated_at"],
+    )
+
+
+@router.post("/conversations", response_model=ConversationResponse)
+async def save_conversation(data: ConversationCreate, db: aiosqlite.Connection = Depends(get_db)):
+    """保存对话"""
+    conv_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+
+    await db.execute(
+        "INSERT INTO conversations (id, name, model_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+        (conv_id, data.name, data.model_id, now, now),
+    )
+
+    msg_responses = []
+    for i, msg in enumerate(data.messages):
+        msg_id = str(uuid.uuid4())
+        await db.execute(
+            "INSERT INTO messages (id, conversation_id, role, content, order_index, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (msg_id, conv_id, msg.role, msg.content, i, now),
+        )
+        msg_responses.append(MessageResponse(
+            id=msg_id, role=msg.role, content=msg.content,
+            order_index=i, created_at=now,
+        ))
+
+    await db.commit()
+
+    return ConversationResponse(
+        id=conv_id, name=data.name, model_id=data.model_id,
+        messages=msg_responses, created_at=now, updated_at=now,
+    )
+
+
+@router.delete("/conversations/{conv_id}")
+async def delete_conversation(conv_id: str, db: aiosqlite.Connection = Depends(get_db)):
+    """删除对话"""
+    await db.execute("DELETE FROM conversations WHERE id = ?", (conv_id,))
+    await db.commit()
+    return {"message": "删除成功"}
+
+
+@router.put("/conversations/{conv_id}/messages/{msg_id}", response_model=MessageResponse)
+async def update_message(conv_id: str, msg_id: str, data: MessageUpdate, db: aiosqlite.Connection = Depends(get_db)):
+    """编辑消息内容"""
+    cursor = await db.execute(
+        "SELECT * FROM messages WHERE id = ? AND conversation_id = ?",
+        (msg_id, conv_id),
+    )
+    msg = await cursor.fetchone()
+    if not msg:
+        raise HTTPException(status_code=404, detail="消息不存在")
+
+    now = datetime.now(timezone.utc).isoformat()
+    await db.execute(
+        "UPDATE messages SET content = ? WHERE id = ?",
+        (data.content, msg_id),
+    )
+    await db.execute(
+        "UPDATE conversations SET updated_at = ? WHERE id = ?",
+        (now, conv_id),
+    )
+    await db.commit()
+
+    return MessageResponse(
+        id=msg_id,
+        role=msg["role"],
+        content=data.content,
+        order_index=msg["order_index"],
+        stats=json.loads(msg["stats"]) if msg["stats"] else None,
+        created_at=msg["created_at"],
+    )

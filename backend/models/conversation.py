@@ -1,0 +1,59 @@
+"""
+对话数据模型
+"""
+from pydantic import BaseModel
+from typing import Optional, List
+
+
+class MessageData(BaseModel):
+    role: str  # system / user / assistant
+    content: str
+
+
+class ChatSendRequest(BaseModel):
+    model_id: str
+    messages: List[MessageData]
+    conversation_id: Optional[str] = None
+
+
+class MessageUpdate(BaseModel):
+    content: str
+
+
+class RegenerateRequest(BaseModel):
+    model_id: str
+    messages: List[MessageData]  # 截取到当前节点的历史消息
+    conversation_id: Optional[str] = None
+
+
+class ConversationCreate(BaseModel):
+    name: str
+    model_id: Optional[str] = None
+    messages: List[MessageData] = []
+
+
+class MessageResponse(BaseModel):
+    id: str
+    role: str
+    content: str
+    order_index: int
+    stats: Optional[dict] = None
+    created_at: str
+
+
+class ConversationResponse(BaseModel):
+    id: str
+    name: str
+    model_id: Optional[str] = None
+    messages: List[MessageResponse] = []
+    created_at: str
+    updated_at: str
+
+
+class ConversationListItem(BaseModel):
+    id: str
+    name: str
+    model_id: Optional[str] = None
+    message_count: int = 0
+    created_at: str
+    updated_at: str

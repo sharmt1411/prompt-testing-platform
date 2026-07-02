@@ -1,0 +1,142 @@
+"""
+SQLite 数据库初始化和连接管理
+"""
+import aiosqlite
+import os
+import config
+
+
+async def get_db() -> aiosqlite.Connection:
+    """获取数据库连接"""
+    db = await aiosqlite.connect(config.DB_PATH)
+    db.row_factory = aiosqlite.Row
+    await db.execute("PRAGMA journal_mode=WAL")
+    await db.execute("PRAGMA foreign_keys=ON")
+    try:
+        yield db
+    finally:
+        await db.close()
+
+
+async def init_db():
+    """初始化数据库表"""
+    os.makedirs(config.DATA_DIR, exist_ok=True)
+
+    async with aiosqlite.connect(config.DB_PATH) as db:
+        await db.execute("PRAGMA journal_mode=WAL")
+        await db.execute("PRAGMA foreign_keys=ON")
+
+        # API Key 表
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS api_keys (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                encrypted_key TEXT NOT NULL,
+                base_url TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+
+        # 模型配置表
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS models (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                api_key_id TEXT NOT NULL,
+                api_format TEXT NOT NULL DEFAULT 'openai_chat',
+                model_name TEXT NOT NULL,
+                temperature REAL DEFAULT 1.0,
+                top_p REAL DEFAULT 1.0,
+                thinking INTEGER DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (api_key_id) REFERENCES api_keys(id) ON DELETE CASCADE
+            )
+        """)
+
+        # 对话表
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS conversations (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                model_id TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+
+        # 消息表
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS messages (
+                id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                order_index INTEGER NOT NULL,
+                stats TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+            )
+        """)
+
+        # 数据集表
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS datasets (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                description TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+
+        # 数据集条目表
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS dataset_items (
+                id TEXT PRIMARY KEY,
+                dataset_id TEXT NOT NULL,
+                messages TEXT NOT NULL,
+                expected_answer TEXT DEFAULT '',
+                variables TEXT DEFAULT '{}',
+                order_index INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (dataset_id) REFERENCES datasets(id) ON DELETE CASCADE
+            )
+        """)
+
+        # 评测任务表
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS eval_tasks (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                dataset_id TEXT NOT NULL,
+                model_ids TEXT NOT NULL,
+                eval_mode TEXT NOT NULL DEFAULT 'last_only',
+                match_type TEXT NOT NULL DEFAULT 'exact',
+                threshold REAL DEFAULT 0.9,
+                llm_judge_model_id TEXT,
+                status TEXT NOT NULL DEFAULT 'pending',
+                results TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (dataset_id) REFERENCES datasets(id) ON DELETE CASCADE
+            )
+        """)
+
+        # 全局设置表
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+        """)
+
+        # 插入默认设置
+        await db.execute("""
+            INSERT OR IGNORE INTO settings (key, value) VALUES ('similarity_threshold', '0.9')
+        """)
+
+        await db.commit()
+        print("数据库初始化完成")

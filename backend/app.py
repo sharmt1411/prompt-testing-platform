@@ -1,0 +1,52 @@
+"""
+FastAPI 应用入口
+"""
+import os
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from fastapi.middleware.cors import CORSMiddleware
+
+from backend.database import init_db
+from backend.routers import keys, models, chat, settings
+import config
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """应用生命周期管理"""
+    await init_db()
+    yield
+
+
+app = FastAPI(
+    title="提示词测试平台",
+    description="LLM 提示词测试与模型性能比对平台",
+    version="0.1.0",
+    lifespan=lifespan,
+)
+
+# CORS 中间件（开发阶段需要）
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# 注册路由
+app.include_router(keys.router)
+app.include_router(models.router)
+app.include_router(chat.router)
+app.include_router(settings.router)
+
+
+# 静态文件托管（前端打包产物）
+if os.path.exists(config.FRONTEND_DIST_DIR):
+    app.mount("/", StaticFiles(directory=config.FRONTEND_DIST_DIR, html=True), name="frontend")
+
+
+@app.get("/api/health")
+async def health_check():
+    return {"status": "ok", "message": "提示词测试平台运行中"}

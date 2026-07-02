@@ -1,0 +1,10 @@
+# 提示词测试平台 - Python 依赖
+
+fastapi
+uvicorn[standard]
+pydantic
+aiosqlite
+httpx
+cryptography
+python-multipart
+sse-starlette
