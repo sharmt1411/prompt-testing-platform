@@ -6,6 +6,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.database import init_db
 from backend.routers import keys, models, chat, settings, datasets, evaluation
@@ -47,6 +49,16 @@ app.include_router(evaluation.router)
 # 静态文件托管（前端打包产物）
 if os.path.exists(config.FRONTEND_DIST_DIR):
     app.mount("/", StaticFiles(directory=config.FRONTEND_DIST_DIR, html=True), name="frontend")
+
+    @app.exception_handler(StarletteHTTPException)
+    async def spa_fallback(request, exc):
+        if exc.status_code == 404:
+            if request.url.path.startswith("/api/"):
+                return JSONResponse(status_code=404, content={"detail": exc.detail})
+            index_path = os.path.join(config.FRONTEND_DIST_DIR, "index.html")
+            if os.path.exists(index_path):
+                return FileResponse(index_path)
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
 
 @app.get("/api/health")
