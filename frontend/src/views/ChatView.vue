@@ -29,7 +29,7 @@
           </label>
         </div>
         <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-          <button class="btn btn-sm" @click="showUnifiedConfig = !showUnifiedConfig" title="统一模型设置" :class="useUnifiedConfig ? 'btn-primary' : 'btn-secondary'">
+          <button class="btn btn-sm" @click="useUnifiedConfig = !useUnifiedConfig" title="统一模型设置" :class="useUnifiedConfig ? 'btn-primary' : 'btn-secondary'">
             ⚙️ 统一设置 <span v-if="useUnifiedConfig" style="font-size: 10px;">(已开启)</span>
           </button>
           <button class="btn btn-secondary btn-sm" @click="openLoadDatasetModal" title="从数据集载入已有上下文">📂 载入</button>
@@ -40,16 +40,10 @@
     </div>
 
     <!-- 统一模型设置面板 -->
-    <div v-if="showUnifiedConfig" style="padding: 16px 24px; background: var(--surface-color); border-bottom: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 16px;">
-      <div style="display: flex; align-items: center; justify-content: space-between;">
-        <div style="font-weight: 600; color: var(--text-color); font-size: 14px;">统一覆盖所有测试模型的推理参数</div>
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <input type="checkbox" id="useUnified" v-model="useUnifiedConfig" />
-          <label for="useUnified" style="margin: 0; cursor: pointer; font-size: 13px; font-weight: bold; color: var(--primary-color);">启用统一设置 (覆盖各模型独立配置)</label>
-        </div>
-      </div>
+    <div v-if="useUnifiedConfig" style="padding: 16px 24px; background: var(--surface-color); border-bottom: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 16px;">
+      <div style="font-weight: 600; color: var(--text-color); font-size: 14px;">统一覆盖所有测试模型的推理参数</div>
       
-      <div v-if="useUnifiedConfig" style="display: flex; gap: 32px; flex-wrap: wrap; background: var(--bg-tertiary); padding: 16px; border-radius: var(--radius-md);">
+      <div style="display: flex; gap: 32px; flex-wrap: wrap; background: var(--bg-tertiary); padding: 16px; border-radius: var(--radius-md);">
         <div style="flex: 1; min-width: 200px;">
           <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 13px; color: var(--text-secondary);">
             <span>温度 (Temperature)</span>
@@ -400,7 +394,6 @@ const showSystemPrompt = ref(false)
 const showVariables = ref(false)
 const variablesStr = ref('')
 
-const showUnifiedConfig = ref(false)
 const useUnifiedConfig = ref(false)
 const unifiedConfig = reactive({
   temperature: 1.0,
