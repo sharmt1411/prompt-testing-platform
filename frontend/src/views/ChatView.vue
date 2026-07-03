@@ -32,6 +32,7 @@
           <button class="btn btn-sm" @click="showUnifiedConfig = !showUnifiedConfig" title="统一模型设置" :class="useUnifiedConfig ? 'btn-primary' : 'btn-secondary'">
             ⚙️ 统一设置 <span v-if="useUnifiedConfig" style="font-size: 10px;">(已开启)</span>
           </button>
+          <button class="btn btn-secondary btn-sm" @click="openLoadDatasetModal" title="从数据集载入已有上下文">📂 载入</button>
           <button class="btn btn-secondary btn-sm" @click="clearAll" title="清空所有对话">🗑️ 清空</button>
           <button class="btn btn-primary btn-sm" @click="saveCurrentChat" title="保存为数据集">💾 保存</button>
         </div>
@@ -48,7 +49,7 @@
         </div>
       </div>
       
-      <div v-if="useUnifiedConfig" style="display: flex; gap: 32px; flex-wrap: wrap; background: rgba(0,0,0,0.1); padding: 16px; border-radius: var(--radius-md);">
+      <div v-if="useUnifiedConfig" style="display: flex; gap: 32px; flex-wrap: wrap; background: var(--bg-tertiary); padding: 16px; border-radius: var(--radius-md);">
         <div style="flex: 1; min-width: 200px;">
           <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 13px; color: var(--text-secondary);">
             <span>温度 (Temperature)</span>
@@ -288,6 +289,14 @@
       <div class="modal">
         <h3 style="margin-top: 0;">保存为测试用例</h3>
         <div class="form-group">
+          <label class="form-label">用例名称</label>
+          <input type="text" class="form-input" v-model="saveDatasetForm.name" placeholder="选填，给这个用例起个名字" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">用例描述</label>
+          <input type="text" class="form-input" v-model="saveDatasetForm.description" placeholder="选填，用例的描述" />
+        </div>
+        <div class="form-group">
           <label class="form-label">目标数据集</label>
           <select class="form-input" v-model="saveDatasetForm.datasetId">
             <option value="" disabled>请选择...</option>
@@ -306,11 +315,61 @@
         </div>
       </div>
     </div>
+
+    <!-- 载入测试用例弹窗 -->
+    <div v-if="showLoadDatasetModal" class="modal-overlay">
+      <div class="modal">
+        <h3 style="margin-top: 0;">从数据集载入用例</h3>
+        <div class="form-group">
+          <label class="form-label">选择数据集</label>
+          <select class="form-input" v-model="loadDatasetForm.datasetId" @change="onLoadDatasetChange">
+            <option value="" disabled>请选择数据集...</option>
+            <option v-for="ds in allDatasets" :key="ds.id" :value="ds.id">{{ ds.name }}</option>
+          </select>
+        </div>
+        <div class="form-group" v-if="loadDatasetForm.datasetId">
+          <label class="form-label">选择用例</label>
+          <select class="form-input" v-model="loadDatasetForm.itemId">
+            <option value="" disabled>请选择用例...</option>
+            <option v-for="(item, idx) in datasetItemsForLoad" :key="item.id" :value="item.id">
+              #{{ idx + 1 }} {{ item.name || '未命名用例' }}
+            </option>
+          </select>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-secondary" @click="showLoadDatasetModal = false">取消</button>
+          <button class="btn btn-primary" @click="confirmLoadDatasetItem">载入</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 同步对话记录弹窗 -->
+    <div v-if="showSyncHistoryModal" class="modal-overlay">
+      <div class="modal">
+        <h3 style="margin-top: 0;">同步对话记录</h3>
+        <div style="margin-bottom: 16px; font-size: 14px;">
+          是否将当前已有的对话记录同步给新加入的模型 <b>{{ getModelName(syncHistoryForm.targetModelId) }}</b>？
+        </div>
+        <div class="form-group">
+          <label class="form-label">选择数据源</label>
+          <select class="form-input" v-model="syncHistoryForm.sourceModelId">
+            <option v-for="source in syncSourceCandidates" :key="source.id" :value="source.id">
+              {{ source.name }} ({{ source.msgCount }} 条消息)
+            </option>
+          </select>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-secondary" @click="showSyncHistoryModal = false">不同步</button>
+          <button class="btn btn-primary" @click="confirmSyncHistory">同步</button>
+        </div>
+      </div>
+    </div>
+
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, nextTick, inject } from 'vue'
+import { ref, reactive, computed, onMounted, nextTick, inject, watch } from 'vue'
 import { api, streamChatSSE } from '../utils/api.js'
 
 const showToast = inject('showToast')
@@ -574,6 +633,8 @@ async function confirmSaveHistory() {
       
       if (saveHistoryForm.value.saveToDataset && saveHistoryForm.value.datasetId) {
         await api.createDatasetItem(saveHistoryForm.value.datasetId, {
+          name: convName,
+          description: "",
           messages: state.messages.map(m => ({ role: m.role, content: m.content })),
           expected_answer: "",
           variables: parseVariables() || {}
@@ -590,12 +651,14 @@ async function confirmSaveHistory() {
 // 保存为数据集用例逻辑
 const allDatasets = ref([])
 const showSaveDatasetModal = ref(false)
-const saveDatasetForm = ref({ datasetId: '', useLastAsExpected: true, modelId: '' })
+const saveDatasetForm = ref({ datasetId: '', useLastAsExpected: true, modelId: '', name: '', description: '' })
 
 async function openSaveToDataset(modelId) {
   saveDatasetForm.value.modelId = modelId
   saveDatasetForm.value.datasetId = ''
   saveDatasetForm.value.useLastAsExpected = true
+  saveDatasetForm.value.name = ''
+  saveDatasetForm.value.description = ''
   try {
     allDatasets.value = await api.getDatasets()
     showSaveDatasetModal.value = true
@@ -621,6 +684,8 @@ async function confirmSaveToDataset() {
 
   try {
     await api.createDatasetItem(saveDatasetForm.value.datasetId, {
+      name: saveDatasetForm.value.name,
+      description: saveDatasetForm.value.description,
       messages: msgs,
       expected_answer: expected,
       variables: {}
@@ -630,6 +695,89 @@ async function confirmSaveToDataset() {
   } catch (e) {
     showToast(e.message, 'error')
   }
+}
+
+// ====== 载入用例逻辑 ======
+const showLoadDatasetModal = ref(false)
+const loadDatasetForm = ref({ datasetId: '', itemId: '' })
+const datasetItemsForLoad = ref([])
+
+async function openLoadDatasetModal() {
+  loadDatasetForm.value = { datasetId: '', itemId: '' }
+  datasetItemsForLoad.value = []
+  try {
+    allDatasets.value = await api.getDatasets()
+    showLoadDatasetModal.value = true
+  } catch (e) {
+    showToast(e.message, 'error')
+  }
+}
+
+async function onLoadDatasetChange() {
+  loadDatasetForm.value.itemId = ''
+  if (!loadDatasetForm.value.datasetId) return
+  try {
+    const detail = await api.getDataset(loadDatasetForm.value.datasetId)
+    datasetItemsForLoad.value = detail.items || []
+  } catch (e) {
+    showToast(e.message, 'error')
+  }
+}
+
+function confirmLoadDatasetItem() {
+  const item = datasetItemsForLoad.value.find(i => i.id === loadDatasetForm.value.itemId)
+  if (!item) return showToast('请选择用例', 'error')
+  if (selectedModelIds.value.length === 0) return showToast('请先选择要测试的模型', 'error')
+
+  // 回填 variables
+  variablesStr.value = JSON.stringify(item.variables, null, 2)
+  showVariables.value = Object.keys(item.variables).length > 0
+  
+  // 给每一个选中的模型同步 messages
+  for (const modelId of selectedModelIds.value) {
+    const state = ensureState(modelId)
+    // 深拷贝 messages
+    state.messages = JSON.parse(JSON.stringify(item.messages))
+  }
+  
+  showLoadDatasetModal.value = false
+  showToast('载入成功！')
+}
+
+// ====== 同步记录逻辑 ======
+const showSyncHistoryModal = ref(false)
+const syncHistoryForm = ref({ targetModelId: '', sourceModelId: '' })
+const syncSourceCandidates = ref([])
+
+watch(() => [...selectedModelIds.value], (newVal, oldVal) => {
+  const added = newVal.find(id => !oldVal.includes(id))
+  if (added) {
+    // 检查其他旧选中的模型是否有聊天记录
+    const activeWithHistory = oldVal
+      .map(id => ({ id, name: getModelName(id), msgCount: ensureState(id).messages.length }))
+      .filter(m => m.msgCount > 0)
+    
+    if (activeWithHistory.length > 0) {
+      syncSourceCandidates.value = activeWithHistory
+      syncHistoryForm.value = { 
+        targetModelId: added, 
+        sourceModelId: activeWithHistory[0].id 
+      }
+      showSyncHistoryModal.value = true
+    }
+  }
+})
+
+function confirmSyncHistory() {
+  const targetId = syncHistoryForm.value.targetModelId
+  const sourceId = syncHistoryForm.value.sourceModelId
+  if (!targetId || !sourceId) return
+  
+  const sourceMsgs = ensureState(sourceId).messages
+  ensureState(targetId).messages = JSON.parse(JSON.stringify(sourceMsgs))
+  
+  showSyncHistoryModal.value = false
+  showToast('同步成功！')
 }
 
 // 加载模型

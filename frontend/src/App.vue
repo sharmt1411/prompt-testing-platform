@@ -20,7 +20,14 @@
           <span>{{ item.label }}</span>
         </router-link>
       </nav>
-      <div style="padding: 12px 8px; border-top: 1px solid var(--border-color);">
+      <div style="padding: 12px 8px; border-top: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 8px;">
+        <div 
+          @click="toggleTheme" 
+          style="display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px; border-radius: var(--radius-sm); cursor: pointer; font-size: 12px; color: var(--text-secondary); transition: all 150ms; background: var(--bg-tertiary);" 
+          class="theme-toggle-btn"
+        >
+          <span>{{ isDark ? '☀️ 切换亮色' : '🌙 切换暗色' }}</span>
+        </div>
         <div style="font-size: 11px; color: var(--text-muted); text-align: center;">
           Prompt Lab v0.1
         </div>
@@ -47,7 +54,7 @@
 </template>
 
 <script setup>
-import { ref, provide } from 'vue'
+import { ref, provide, onMounted } from 'vue'
 
 const navItems = [
   { path: '/', icon: '💬', label: '对话测试' },
@@ -56,6 +63,35 @@ const navItems = [
   { path: '/history', icon: '🕐', label: '历史记录' },
   { path: '/settings', icon: '⚙️', label: '设置' },
 ]
+
+// 主题切换
+const isDark = ref(false)
+
+function initTheme() {
+  const saved = localStorage.getItem('prompt-lab-theme')
+  if (saved === 'dark') {
+    isDark.value = true
+    document.documentElement.setAttribute('data-theme', 'dark')
+  } else {
+    isDark.value = false
+    document.documentElement.removeAttribute('data-theme')
+  }
+}
+
+function toggleTheme() {
+  isDark.value = !isDark.value
+  if (isDark.value) {
+    document.documentElement.setAttribute('data-theme', 'dark')
+    localStorage.setItem('prompt-lab-theme', 'dark')
+  } else {
+    document.documentElement.removeAttribute('data-theme')
+    localStorage.setItem('prompt-lab-theme', 'light')
+  }
+}
+
+onMounted(() => {
+  initTheme()
+})
 
 // Toast 通知系统
 const toasts = ref([])

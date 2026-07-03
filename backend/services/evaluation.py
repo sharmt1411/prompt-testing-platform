@@ -54,6 +54,14 @@ async def run_eval_task(task_id: str, db_path: str):
             
             model_ids = json.loads(model_ids_str)
             
+            # 获取所有参测模型的别名
+            model_aliases = {}
+            for m_id in model_ids:
+                cursor = await db.execute("SELECT name FROM models WHERE id = ?", (m_id,))
+                m_row = await cursor.fetchone()
+                if m_row:
+                    model_aliases[m_id] = m_row["name"]
+            
             # 获取评委模型实例
             judge_adapter = None
             if match_type in ["llm", "hybrid"] and llm_judge_model_id:
@@ -144,7 +152,7 @@ async def run_eval_task(task_id: str, db_path: str):
                             return EvalResultItem(
                                 item_id=sub_id,
                                 model_id=model_id,
-                                model_name=adapter.model_name,
+                                model_name=model_aliases.get(model_id, adapter.model_name),
                                 output=output,
                                 expected=c_exp,
                                 match_type=match_type,
@@ -159,7 +167,7 @@ async def run_eval_task(task_id: str, db_path: str):
                             return EvalResultItem(
                                 item_id=sub_id,
                                 model_id=model_id,
-                                model_name=model_id, # 兜底名字
+                                model_name=model_aliases.get(model_id, model_id),
                                 output=f"Error: {str(e)}",
                                 expected=c_exp,
                                 match_type=match_type,

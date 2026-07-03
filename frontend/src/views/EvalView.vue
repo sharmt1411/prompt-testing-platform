@@ -51,7 +51,7 @@
 
         <div class="form-group">
           <label class="form-label">选择待测模型 (多选)</label>
-          <div style="max-height: 150px; overflow-y: auto; border: 1px solid var(--border-color); padding: 8px; border-radius: var(--radius-sm); background: rgba(0,0,0,0.1);">
+          <div style="max-height: 150px; overflow-y: auto; border: 1px solid var(--border-color); padding: 8px; border-radius: var(--radius-sm); background: var(--bg-tertiary);">
             <label v-for="m in models" :key="m.id" style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px; cursor: pointer;">
               <input type="checkbox" :value="m.id" v-model="form.model_ids" />
               <span>{{ m.name }}</span>

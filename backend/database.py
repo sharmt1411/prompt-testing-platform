@@ -100,6 +100,8 @@ async def init_db():
                 messages TEXT NOT NULL,
                 expected_answer TEXT DEFAULT '',
                 variables TEXT DEFAULT '{}',
+                name TEXT DEFAULT '',
+                description TEXT DEFAULT '',
                 order_index INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL,
                 FOREIGN KEY (dataset_id) REFERENCES datasets(id) ON DELETE CASCADE
@@ -137,6 +139,15 @@ async def init_db():
             pass
         try:
             await db.execute("ALTER TABLE eval_tasks ADD COLUMN thinking INTEGER")
+        except Exception:
+            pass
+
+        try:
+            await db.execute("ALTER TABLE dataset_items ADD COLUMN name TEXT DEFAULT ''")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE dataset_items ADD COLUMN description TEXT DEFAULT ''")
         except Exception:
             pass
 

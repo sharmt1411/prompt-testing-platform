@@ -85,18 +85,20 @@ async def get_dataset(dataset_id: str, db: aiosqlite.Connection = Depends(get_db
         raise HTTPException(status_code=404, detail="数据集不存在")
         
     cursor = await db.execute("SELECT * FROM dataset_items WHERE dataset_id = ? ORDER BY order_index ASC, created_at ASC", (dataset_id,))
-    items_rows = await cursor.fetchall()
+    rows = await cursor.fetchall()
     
     items = []
-    for row in items_rows:
+    for r in rows:
         items.append({
-            "id": row["id"],
-            "dataset_id": row["dataset_id"],
-            "messages": json.loads(row["messages"]),
-            "expected_answer": row["expected_answer"],
-            "variables": json.loads(row["variables"]),
-            "order_index": row["order_index"],
-            "created_at": row["created_at"]
+            "id": r["id"],
+            "dataset_id": r["dataset_id"],
+            "name": r["name"] or "",
+            "description": r["description"] or "",
+            "messages": json.loads(r["messages"]),
+            "expected_answer": r["expected_answer"],
+            "variables": json.loads(r["variables"]),
+            "order_index": r["order_index"],
+            "created_at": r["created_at"]
         })
         
     return {
@@ -174,9 +176,9 @@ async def create_dataset_item(dataset_id: str, data: DatasetItemCreate, db: aios
     
     await db.execute(
         """INSERT INTO dataset_items 
-           (id, dataset_id, messages, expected_answer, variables, order_index, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)""",
-        (item_id, dataset_id, json.dumps(data.messages, ensure_ascii=False),
+           (id, dataset_id, name, description, messages, expected_answer, variables, order_index, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (item_id, dataset_id, data.name, data.description, json.dumps(data.messages, ensure_ascii=False),
          data.expected_answer, json.dumps(data.variables, ensure_ascii=False),
          order_index, now)
     )
@@ -187,6 +189,8 @@ async def create_dataset_item(dataset_id: str, data: DatasetItemCreate, db: aios
     return {
         "id": item_id,
         "dataset_id": dataset_id,
+        "name": data.name,
+        "description": data.description,
         "messages": data.messages,
         "expected_answer": data.expected_answer,
         "variables": data.variables,
@@ -205,6 +209,12 @@ async def update_dataset_item(dataset_id: str, item_id: str, data: DatasetItemUp
     updates = []
     params = []
     
+    if data.name is not None:
+        updates.append("name = ?")
+        params.append(data.name)
+    if data.description is not None:
+        updates.append("description = ?")
+        params.append(data.description)
     if data.messages is not None:
         updates.append("messages = ?")
         params.append(json.dumps(data.messages, ensure_ascii=False))
@@ -228,6 +238,8 @@ async def update_dataset_item(dataset_id: str, item_id: str, data: DatasetItemUp
     return {
         "id": row["id"],
         "dataset_id": row["dataset_id"],
+        "name": row["name"] or "",
+        "description": row["description"] or "",
         "messages": json.loads(row["messages"]),
         "expected_answer": row["expected_answer"],
         "variables": json.loads(row["variables"]),

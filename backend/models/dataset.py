@@ -23,12 +23,16 @@ class DatasetUpdate(BaseModel):
 
 
 class DatasetItemCreate(BaseModel):
+    name: str = ""
+    description: str = ""
     messages: List[Dict[str, str]]
     expected_answer: str = ""
     variables: Dict[str, str] = {}
 
 
 class DatasetItemUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
     messages: Optional[List[Dict[str, str]]] = None
     expected_answer: Optional[str] = None
     variables: Optional[Dict[str, str]] = None
@@ -37,6 +41,8 @@ class DatasetItemUpdate(BaseModel):
 class DatasetItemResponse(BaseModel):
     id: str
     dataset_id: str
+    name: str = ""
+    description: str = ""
     messages: List[Dict[str, str]]
     expected_answer: str
     variables: Dict[str, str]

@@ -49,11 +49,17 @@
           <div v-else style="display: flex; flex-direction: column; gap: 16px;">
             <div v-for="(item, idx) in currentItems" :key="item.id" class="data-card">
               <div class="data-card-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border-color);">
-                <span class="badge badge-secondary">#{{ idx + 1 }}</span>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <span class="badge badge-secondary">#{{ idx + 1 }}</span>
+                  <span style="font-weight: 600; font-size: 14px;">{{ item.name || '未命名用例' }}</span>
+                </div>
                 <div style="display: flex; gap: 8px;">
                   <button class="btn-icon btn-sm" @click="openEditItemModal(item)" title="编辑">✏️</button>
                   <button class="btn-icon btn-sm" @click="deleteItem(item)" title="删除">🗑️</button>
                 </div>
+              </div>
+              <div v-if="item.description" style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">
+                {{ item.description }}
               </div>
               
               <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
@@ -113,6 +119,17 @@
       <div class="modal" style="width: 700px; max-width: 90vw;">
         <h3 style="margin-top: 0;">{{ editingItem ? '编辑' : '添加' }}测试记录</h3>
         
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+          <div class="form-group">
+            <label class="form-label">用例名称</label>
+            <input type="text" class="form-input" v-model="itemForm.name" placeholder="请输入用例名称" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">用例描述</label>
+            <input type="text" class="form-input" v-model="itemForm.description" placeholder="一句话描述该测试目的" />
+          </div>
+        </div>
+
         <div class="form-group">
           <label class="form-label">
             Messages (JSON 格式数组)
@@ -151,7 +168,7 @@ const datasetForm = ref({ name: '', description: '' })
 
 const showItemModal = ref(false)
 const editingItem = ref(null)
-const itemForm = ref({ messagesStr: '[\n  {\n    "role": "user",\n    "content": ""\n  }\n]', variablesStr: '{}', expected_answer: '' })
+const itemForm = ref({ name: '', description: '', messagesStr: '[\n  {\n    "role": "user",\n    "content": ""\n  }\n]', variablesStr: '{}', expected_answer: '' })
 
 onMounted(async () => {
   await loadDatasets()
@@ -212,6 +229,8 @@ async function deleteDataset(ds) {
 function openCreateItemModal() {
   editingItem.value = null
   itemForm.value = {
+    name: '',
+    description: '',
     messagesStr: '[\n  {\n    "role": "user",\n    "content": ""\n  }\n]',
     variablesStr: '{}',
     expected_answer: ''
@@ -222,6 +241,8 @@ function openCreateItemModal() {
 function openEditItemModal(item) {
   editingItem.value = item
   itemForm.value = {
+    name: item.name || '',
+    description: item.description || '',
     messagesStr: JSON.stringify(item.messages, null, 2),
     variablesStr: JSON.stringify(item.variables, null, 2),
     expected_answer: item.expected_answer || ''
@@ -247,6 +268,8 @@ async function submitItem() {
   }
 
   const payload = {
+    name: itemForm.value.name,
+    description: itemForm.value.description,
     messages,
     variables,
     expected_answer: itemForm.value.expected_answer
