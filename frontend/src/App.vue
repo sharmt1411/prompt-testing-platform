@@ -1,11 +1,11 @@
 <template>
   <div class="app-layout">
     <!-- 侧边栏 -->
-    <aside class="sidebar">
-      <div class="sidebar-header">
+    <aside class="sidebar" :class="{ collapsed: isSidebarCollapsed }">
+      <div class="sidebar-header" style="display: flex; align-items: center; justify-content: center;">
         <div class="sidebar-logo">
           <div class="logo-icon">⚡</div>
-          <span>Prompt Lab</span>
+          <span v-show="!isSidebarCollapsed">Prompt Lab</span>
         </div>
       </div>
       <nav class="sidebar-nav">
@@ -17,7 +17,7 @@
           active-class="active"
         >
           <span class="nav-icon">{{ item.icon }}</span>
-          <span>{{ item.label }}</span>
+          <span v-show="!isSidebarCollapsed">{{ item.label }}</span>
         </router-link>
       </nav>
       <div style="padding: 12px 8px; border-top: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 8px;">
@@ -26,9 +26,16 @@
           style="display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px; border-radius: var(--radius-sm); cursor: pointer; font-size: 12px; color: var(--text-secondary); transition: all 150ms; background: var(--bg-tertiary);" 
           class="theme-toggle-btn"
         >
-          <span>{{ isDark ? '☀️ 切换亮色' : '🌙 切换暗色' }}</span>
+          <span>{{ isDark ? '☀️' : '🌙' }}</span><span v-show="!isSidebarCollapsed">{{ isDark ? '切换亮色' : '切换暗色' }}</span>
         </div>
-        <div style="font-size: 11px; color: var(--text-muted); text-align: center;">
+        <div 
+          @click="isSidebarCollapsed = !isSidebarCollapsed" 
+          style="display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px; border-radius: var(--radius-sm); cursor: pointer; font-size: 12px; color: var(--text-secondary); transition: all 150ms; background: var(--bg-tertiary);" 
+          class="sidebar-toggle-btn"
+        >
+          <span>{{ isSidebarCollapsed ? '▶' : '◀' }}</span><span v-show="!isSidebarCollapsed">折叠菜单</span>
+        </div>
+        <div v-show="!isSidebarCollapsed" style="font-size: 11px; color: var(--text-muted); text-align: center;">
           Prompt Lab v0.1
         </div>
       </div>
@@ -59,6 +66,8 @@
 
 <script setup>
 import { ref, provide, onMounted } from 'vue'
+
+const isSidebarCollapsed = ref(false)
 
 const navItems = [
   { path: '/', icon: '💬', label: '对话测试' },

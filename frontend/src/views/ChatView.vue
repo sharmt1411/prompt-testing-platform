@@ -3,68 +3,58 @@
     <!-- 顶部工具栏 -->
     <div class="page-header" style="gap: 12px; flex-wrap: wrap;">
       <h1 class="page-title">💬 对话测试</h1>
-      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-        <!-- 模型多选 -->
-        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-          <span style="font-size: 12px; color: var(--text-muted);">选择模型：</span>
-          <label
-            v-for="model in allModels"
-            :key="model.id"
-            style="display: flex; align-items: center; gap: 5px; cursor: pointer; font-size: 13px; padding: 4px 10px; border-radius: var(--radius-sm); transition: all 150ms;"
-            :style="selectedModelIds.includes(model.id)
-              ? 'background: var(--primary-glow); color: var(--primary-light);'
-              : 'color: var(--text-secondary);'"
-          >
-            <input
-              type="checkbox"
-              :value="model.id"
-              v-model="selectedModelIds"
-              style="display: none;"
-            />
-            <div
-              class="checkbox"
-              :class="{ checked: selectedModelIds.includes(model.id) }"
-            ></div>
-            {{ model.name }}
-          </label>
-        </div>
-        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-          <button class="btn btn-sm" @click="useUnifiedConfig = !useUnifiedConfig" title="统一模型设置" :class="useUnifiedConfig ? 'btn-primary' : 'btn-secondary'">
-            ⚙️ 统一设置 <span v-if="useUnifiedConfig" style="font-size: 10px;">(已开启)</span>
-          </button>
-          <button class="btn btn-secondary btn-sm" @click="openLoadDatasetModal" title="从数据集载入已有上下文">📂 载入</button>
-          <button class="btn btn-secondary btn-sm" @click="clearAll" title="清空所有对话">🗑️ 清空</button>
-          <button class="btn btn-primary btn-sm" @click="saveCurrentChat" title="保存为数据集">💾 保存</button>
-        </div>
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: auto;">
+        <button class="btn btn-sm" @click="showModelSelection = !showModelSelection" :class="showModelSelection ? 'btn-primary' : 'btn-secondary'">
+          🤖 选择模型 ({{selectedModelIds.length}})
+        </button>
+        <button class="btn btn-sm" @click="useUnifiedConfig = !useUnifiedConfig" title="统一模型设置" :class="useUnifiedConfig ? 'btn-primary' : 'btn-secondary'">
+          ⚙️ 统一设置
+        </button>
+        <button class="btn btn-secondary btn-sm" @click="openLoadDatasetModal" title="从数据集载入已有上下文">📂 载入</button>
+        <button class="btn btn-secondary btn-sm" @click="clearAll" title="清空所有对话">🗑️ 清空</button>
+        <button class="btn btn-primary btn-sm" @click="saveCurrentChat" title="保存为数据集">💾 保存</button>
       </div>
     </div>
 
+    <!-- 模型选择面板 -->
+    <div v-if="showModelSelection" style="padding: 12px 24px; background: var(--bg-tertiary); border-bottom: 1px solid var(--border-color); display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+      <span style="font-size: 13px; font-weight: 600; color: var(--text-color); margin-right: 8px;">启用模型：</span>
+      <label
+        v-for="model in allModels"
+        :key="model.id"
+        style="display: flex; align-items: center; gap: 5px; cursor: pointer; font-size: 12px; padding: 6px 14px; border-radius: 20px; transition: all 150ms;"
+        :style="selectedModelIds.includes(model.id)
+          ? 'background: var(--primary); color: white; box-shadow: 0 2px 8px var(--primary-glow);'
+          : 'background: var(--bg-primary); color: var(--text-secondary); border: 1px solid var(--border-color);'"
+      >
+        <input
+          type="checkbox"
+          :value="model.id"
+          v-model="selectedModelIds"
+          style="display: none;"
+        />
+        {{ model.name }}
+      </label>
+    </div>
+
     <!-- 统一模型设置面板 -->
-    <div v-if="useUnifiedConfig" style="padding: 16px 24px; background: var(--surface-color); border-bottom: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 16px;">
-      <div style="font-weight: 600; color: var(--text-color); font-size: 14px;">统一覆盖所有测试模型的推理参数</div>
+    <div v-if="useUnifiedConfig" style="padding: 12px 24px; background: var(--surface-color); border-bottom: 1px solid var(--border-color); display: flex; align-items: center; gap: 24px; flex-wrap: wrap;">
+      <div style="font-weight: 600; color: var(--text-color); font-size: 13px; white-space: nowrap;">统一模型参数：</div>
       
-      <div style="display: flex; gap: 32px; flex-wrap: wrap; background: var(--bg-tertiary); padding: 16px; border-radius: var(--radius-md);">
-        <div style="flex: 1; min-width: 200px;">
-          <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 13px; color: var(--text-secondary);">
-            <span>温度 (Temperature)</span>
-            <span style="font-weight: bold; color: var(--text-color);">{{ unifiedConfig.temperature }}</span>
-          </div>
-          <input type="range" v-model.number="unifiedConfig.temperature" min="0" max="2" step="0.1" style="width: 100%;" />
+      <div style="display: flex; gap: 32px; flex-wrap: wrap; align-items: center; flex: 1;">
+        <div style="display: flex; align-items: center; gap: 12px; min-width: 250px;">
+          <span style="font-size: 13px; color: var(--text-secondary); white-space: nowrap;">温度 ({{ unifiedConfig.temperature }})</span>
+          <input type="range" v-model.number="unifiedConfig.temperature" min="0" max="2" step="0.1" style="flex: 1;" />
         </div>
         
-        <div style="flex: 1; min-width: 200px;">
-          <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 13px; color: var(--text-secondary);">
-            <span>Top-P</span>
-            <span style="font-weight: bold; color: var(--text-color);">{{ unifiedConfig.top_p }}</span>
-          </div>
-          <input type="range" v-model.number="unifiedConfig.top_p" min="0" max="1" step="0.05" style="width: 100%;" />
+        <div style="display: flex; align-items: center; gap: 12px; min-width: 250px;">
+          <span style="font-size: 13px; color: var(--text-secondary); white-space: nowrap;">Top-P ({{ unifiedConfig.top_p }})</span>
+          <input type="range" v-model.number="unifiedConfig.top_p" min="0" max="1" step="0.05" style="flex: 1;" />
         </div>
         
-        <div style="flex: 1; min-width: 200px; display: flex; align-items: center; padding-top: 20px;">
-          <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; font-size: 14px; color: var(--text-secondary);">
-            <span>开启思考模式 (Thinking)</span>
-            <div class="toggle" :class="{ active: unifiedConfig.thinking }" @click="unifiedConfig.thinking = !unifiedConfig.thinking"></div>
-          </div>
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <span style="font-size: 13px; color: var(--text-secondary); white-space: nowrap;">思考模式 (Thinking)</span>
+          <div class="toggle" :class="{ active: unifiedConfig.thinking }" @click="unifiedConfig.thinking = !unifiedConfig.thinking"></div>
         </div>
       </div>
     </div>
@@ -133,14 +123,14 @@
               <div class="msg-role">
                 <span>{{ roleLabels[msg.role] || msg.role }}</span>
                 <div class="msg-actions">
-                  <button class="btn-icon btn-sm" @click="editMessage(modelId, idx)" title="编辑" style="width: 24px; height: 24px; font-size: 11px;">✏️</button>
+                  <button class="btn btn-secondary btn-sm" @click="editMessage(modelId, idx)" title="编辑" style="font-size: 12px; padding: 4px 8px;">✏️ 编辑</button>
                   <button
                     v-if="msg.role === 'user'"
-                    class="btn-icon btn-sm"
+                    class="btn btn-secondary btn-sm"
                     @click="regenerateFrom(modelId, idx)"
                     title="从此处重新生成"
-                    style="width: 24px; height: 24px; font-size: 11px;"
-                  >🔄</button>
+                    style="font-size: 12px; padding: 4px 8px;"
+                  >🔄 重新生成</button>
                 </div>
               </div>
               <div
@@ -201,7 +191,7 @@
       <!-- 输入区域 -->
       <div class="chat-input-area">
         <!-- System Prompt -->
-        <div v-if="showSystemPrompt" style="margin-bottom: 10px;">
+        <div v-if="showSystemPrompt" style="margin-bottom: 10px; width: 100%; max-width: 800px;">
           <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
             <label class="form-label" style="margin: 0;">SYSTEM PROMPT</label>
             <button class="btn-icon btn-sm" @click="showSystemPrompt = false" style="width: 20px; height: 20px; font-size: 10px;">✕</button>
@@ -214,7 +204,7 @@
           ></textarea>
         </div>
         <!-- Variables -->
-        <div v-if="showVariables" style="margin-bottom: 10px;">
+        <div v-if="showVariables" style="margin-bottom: 10px; width: 100%; max-width: 800px;">
           <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
             <label class="form-label" style="margin: 0;">变量 (VARIABLES) - JSON格式</label>
             <button class="btn-icon btn-sm" @click="showVariables = false" style="width: 20px; height: 20px; font-size: 10px;">✕</button>
@@ -386,6 +376,7 @@ defineOptions({ name: 'ChatView' })
 
 const showToast = inject('showToast')
 
+const showModelSelection = ref(true)
 const allModels = ref([])
 const selectedModelIds = ref([])
 const userInput = ref('')
