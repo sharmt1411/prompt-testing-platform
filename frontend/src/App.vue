@@ -36,7 +36,11 @@
 
     <!-- 主内容区 -->
     <main class="main-content">
-      <router-view />
+      <router-view v-slot="{ Component }">
+        <keep-alive include="ChatView">
+          <component :is="Component" />
+        </keep-alive>
+      </router-view>
     </main>
 
     <!-- Toast 通知 -->

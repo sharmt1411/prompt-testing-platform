@@ -375,8 +375,10 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, nextTick, inject, watch } from 'vue'
+import { ref, reactive, computed, onMounted, nextTick, inject, watch, onActivated } from 'vue'
 import { api, streamChatSSE } from '../utils/api.js'
+
+defineOptions({ name: 'ChatView' })
 
 const showToast = inject('showToast')
 
@@ -799,11 +801,14 @@ function confirmSyncHistory() {
 }
 
 // 加载模型
-onMounted(async () => {
+async function loadModels() {
   try {
     allModels.value = await api.getModels()
   } catch (e) {
     console.error(e)
   }
-})
+}
+
+onMounted(loadModels)
+onActivated(loadModels)
 </script>
