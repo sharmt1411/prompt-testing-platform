@@ -117,6 +117,9 @@ async def init_db():
                 match_type TEXT NOT NULL DEFAULT 'exact',
                 threshold REAL DEFAULT 0.9,
                 llm_judge_model_id TEXT,
+                temperature REAL,
+                top_p REAL,
+                thinking INTEGER,
                 status TEXT NOT NULL DEFAULT 'pending',
                 results TEXT,
                 created_at TEXT NOT NULL,
@@ -124,6 +127,18 @@ async def init_db():
                 FOREIGN KEY (dataset_id) REFERENCES datasets(id) ON DELETE CASCADE
             )
         """)
+        try:
+            await db.execute("ALTER TABLE eval_tasks ADD COLUMN temperature REAL")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE eval_tasks ADD COLUMN top_p REAL")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE eval_tasks ADD COLUMN thinking INTEGER")
+        except Exception:
+            pass
 
         # 全局设置表
         await db.execute("""

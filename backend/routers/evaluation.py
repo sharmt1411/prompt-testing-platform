@@ -40,10 +40,11 @@ async def start_eval_task(
     
     await db.execute(
         """INSERT INTO eval_tasks 
-           (id, name, dataset_id, model_ids, eval_mode, match_type, threshold, llm_judge_model_id, status, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+           (id, name, dataset_id, model_ids, eval_mode, match_type, threshold, llm_judge_model_id, temperature, top_p, thinking, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (task_id, data.name, data.dataset_id, json.dumps(data.model_ids), 
          data.eval_mode, data.match_type, data.threshold, data.llm_judge_model_id, 
+         data.temperature, data.top_p, 1 if data.thinking else 0,
          "running", now, now)
     )
     await db.commit()
@@ -60,6 +61,9 @@ async def start_eval_task(
         match_type=data.match_type,
         threshold=data.threshold or 0.9,
         llm_judge_model_id=data.llm_judge_model_id,
+        temperature=data.temperature,
+        top_p=data.top_p,
+        thinking=data.thinking,
         status="running",
         results=None,
         created_at=now,

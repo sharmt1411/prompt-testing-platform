@@ -112,7 +112,18 @@ async def run_eval_task(task_id: str, db_path: str):
                     # 对每个模型并发请求
                     async def test_model(model_id: str, p_msgs: list, c_exp: str, sub_id: str, raw_prompt_msgs: list):
                         try:
-                            adapter = await get_llm_adapter(model_id, db)
+                            # 提取参数覆盖
+                            temp_override = task["temperature"] if "temperature" in task.keys() else None
+                            topp_override = task["top_p"] if "top_p" in task.keys() else None
+                            thinking_override = bool(task["thinking"]) if "thinking" in task.keys() and task["thinking"] is not None else None
+                            
+                            adapter = await get_llm_adapter(
+                                model_id, 
+                                db, 
+                                override_temp=temp_override, 
+                                override_top_p=topp_override, 
+                                override_thinking=thinking_override
+                            )
                             # 发起请求
                             resp = await adapter.chat(p_msgs)
                             output = resp.content

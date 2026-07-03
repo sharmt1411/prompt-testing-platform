@@ -67,6 +67,21 @@
           </select>
         </div>
 
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+          <div class="form-group">
+            <label class="form-label">Temperature (留空用模型默认)</label>
+            <input type="number" step="0.1" min="0" max="2" class="form-input" v-model.number="form.temperature" placeholder="留空默认" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Top P (留空用模型默认)</label>
+            <input type="number" step="0.1" min="0" max="1" class="form-input" v-model.number="form.top_p" placeholder="留空默认" />
+          </div>
+        </div>
+        <div class="form-group" style="display: flex; align-items: center; gap: 8px;">
+          <input type="checkbox" id="eval_thinking" v-model="form.thinking" />
+          <label for="eval_thinking" style="margin: 0; cursor: pointer; font-size: 13px;">开启思考模式 (Thinking)</label>
+        </div>
+
         <div class="form-group">
           <label class="form-label">判断匹配策略</label>
           <select class="form-input" v-model="form.match_type">
@@ -123,7 +138,10 @@ const form = ref({
   eval_mode: 'last_only',
   match_type: 'exact',
   threshold: 0.9,
-  llm_judge_model_id: ''
+  llm_judge_model_id: '',
+  temperature: null,
+  top_p: null,
+  thinking: false
 })
 
 onMounted(async () => {
@@ -155,8 +173,14 @@ async function submitTask() {
 
   submitting.value = true
   try {
-    const res = await api.startEvalTask(form.value)
-    showToast('评测任务已在后台启动！')
+    const payload = {
+      ...form.value,
+      temperature: form.value.temperature === '' ? null : form.value.temperature,
+      top_p: form.value.top_p === '' ? null : form.value.top_p
+    }
+    
+    await api.startEvalTask(payload)
+    showToast('评测任务已启动', 'success')
     showCreateModal.value = false
     await loadData()
     // 可选：直接跳转

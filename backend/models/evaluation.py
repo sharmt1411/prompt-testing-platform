@@ -13,6 +13,9 @@ class EvalTaskCreate(BaseModel):
     match_type: str = "exact"  # exact / similarity / llm / hybrid
     threshold: float = 0.9
     llm_judge_model_id: Optional[str] = None
+    temperature: Optional[float] = None
+    top_p: Optional[float] = None
+    thinking: Optional[bool] = None
 
 
 class EvalResultItem(BaseModel):
@@ -38,6 +41,9 @@ class EvalTaskResponse(BaseModel):
     match_type: str
     threshold: float
     llm_judge_model_id: Optional[str] = None
+    temperature: Optional[float] = None
+    top_p: Optional[float] = None
+    thinking: Optional[bool] = None
     status: str
     results: Optional[List[EvalResultItem]] = None
     created_at: str

@@ -504,16 +504,17 @@ html, body {
   flex: 1;
   gap: 1px;
   background: var(--border-color);
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
   min-height: 0;
 }
 
 .chat-column {
-  flex: 1;
+  flex: 1 0 350px;
   display: flex;
   flex-direction: column;
   background: var(--bg-primary);
-  min-width: 300px;
+  min-width: 350px;
   overflow: hidden;
 }
 

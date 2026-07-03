@@ -28,8 +28,49 @@
             {{ model.name }}
           </label>
         </div>
-        <button class="btn btn-secondary btn-sm" @click="clearAll" title="清空所有对话">🗑️ 清空</button>
-        <button class="btn btn-primary btn-sm" @click="saveCurrentChat" title="保存为数据集">💾 保存</button>
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <button class="btn btn-sm" @click="showUnifiedConfig = !showUnifiedConfig" title="统一模型设置" :class="useUnifiedConfig ? 'btn-primary' : 'btn-secondary'">
+            ⚙️ 统一设置 <span v-if="useUnifiedConfig" style="font-size: 10px;">(已开启)</span>
+          </button>
+          <button class="btn btn-secondary btn-sm" @click="clearAll" title="清空所有对话">🗑️ 清空</button>
+          <button class="btn btn-primary btn-sm" @click="saveCurrentChat" title="保存为数据集">💾 保存</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 统一模型设置面板 -->
+    <div v-if="showUnifiedConfig" style="padding: 16px 24px; background: var(--surface-color); border-bottom: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 16px;">
+      <div style="display: flex; align-items: center; justify-content: space-between;">
+        <div style="font-weight: 600; color: var(--text-color); font-size: 14px;">统一覆盖所有测试模型的推理参数</div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <input type="checkbox" id="useUnified" v-model="useUnifiedConfig" />
+          <label for="useUnified" style="margin: 0; cursor: pointer; font-size: 13px; font-weight: bold; color: var(--primary-color);">启用统一设置 (覆盖各模型独立配置)</label>
+        </div>
+      </div>
+      
+      <div v-if="useUnifiedConfig" style="display: flex; gap: 32px; flex-wrap: wrap; background: rgba(0,0,0,0.1); padding: 16px; border-radius: var(--radius-md);">
+        <div style="flex: 1; min-width: 200px;">
+          <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 13px; color: var(--text-secondary);">
+            <span>温度 (Temperature)</span>
+            <span style="font-weight: bold; color: var(--text-color);">{{ unifiedConfig.temperature }}</span>
+          </div>
+          <input type="range" v-model.number="unifiedConfig.temperature" min="0" max="2" step="0.1" style="width: 100%;" />
+        </div>
+        
+        <div style="flex: 1; min-width: 200px;">
+          <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 13px; color: var(--text-secondary);">
+            <span>Top-P</span>
+            <span style="font-weight: bold; color: var(--text-color);">{{ unifiedConfig.top_p }}</span>
+          </div>
+          <input type="range" v-model.number="unifiedConfig.top_p" min="0" max="1" step="0.05" style="width: 100%;" />
+        </div>
+        
+        <div style="flex: 1; min-width: 200px; display: flex; align-items: center; padding-top: 20px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; font-size: 14px; color: var(--text-secondary);">
+            <span>开启思考模式 (Thinking)</span>
+            <div class="toggle" :class="{ active: unifiedConfig.thinking }" @click="unifiedConfig.thinking = !unifiedConfig.thinking"></div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -161,14 +202,37 @@
             rows="3"
           ></textarea>
         </div>
+        <!-- Variables -->
+        <div v-if="showVariables" style="margin-bottom: 10px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+            <label class="form-label" style="margin: 0;">变量 (VARIABLES) - JSON格式</label>
+            <button class="btn-icon btn-sm" @click="showVariables = false" style="width: 20px; height: 20px; font-size: 10px;">✕</button>
+          </div>
+          <textarea
+            class="form-textarea"
+            v-model="variablesStr"
+            placeholder="输入 JSON 格式变量，例如: {&#34;name&#34;: &#34;世界&#34;}"
+            rows="3"
+            style="font-family: monospace;"
+          ></textarea>
+        </div>
         <div class="chat-input-wrapper">
-          <button
-            v-if="!showSystemPrompt"
-            class="btn-icon"
-            @click="showSystemPrompt = true"
-            title="设置 System Prompt"
-            style="font-size: 14px;"
-          >📋</button>
+          <div style="display: flex; flex-direction: column; gap: 4px; padding-right: 8px; margin-right: 8px;">
+            <button
+              v-if="!showSystemPrompt"
+              class="btn-icon"
+              @click="showSystemPrompt = true"
+              title="设置 System Prompt"
+              style="font-size: 14px;"
+            >📋</button>
+            <button
+              v-if="!showVariables"
+              class="btn-icon"
+              @click="showVariables = true"
+              title="设置 变量(Variables)"
+              style="font-size: 14px;"
+            >🔣</button>
+          </div>
           <textarea
             class="chat-input"
             v-model="userInput"
@@ -256,6 +320,36 @@ const selectedModelIds = ref([])
 const userInput = ref('')
 const systemPrompt = ref('')
 const showSystemPrompt = ref(false)
+const showVariables = ref(false)
+const variablesStr = ref('')
+
+const showUnifiedConfig = ref(false)
+const useUnifiedConfig = ref(false)
+const unifiedConfig = reactive({
+  temperature: 1.0,
+  top_p: 1.0,
+  thinking: false
+})
+
+function parseVariables() {
+  const val = variablesStr.value.trim()
+  if (!val) return {}
+  try {
+    return JSON.parse(val)
+  } catch (e) {
+    showToast('变量 JSON 格式错误', 'error')
+    return null
+  }
+}
+
+function renderTemplate(text, varsObj) {
+  if (!text || !varsObj) return text;
+  let res = text;
+  for (const [k, v] of Object.entries(varsObj)) {
+    res = res.replace(new RegExp(`\\{\\{${k}\\}\\}`, 'g'), String(v));
+  }
+  return res;
+}
 
 const roleLabels = { system: 'SYSTEM', user: 'USER', assistant: 'ASSISTANT' }
 
@@ -337,17 +431,25 @@ async function sendMessage() {
 
 async function streamResponse(modelId) {
   const state = ensureState(modelId)
+  const varsObj = parseVariables()
+  if (varsObj === null) return // JSON 格式错误，终止发送
+  
   state.streaming = true
   state.streamContent = ''
 
-  const messages = state.messages.map(m => ({ role: m.role, content: m.content }))
+  const messages = state.messages.map(m => ({ 
+    role: m.role, 
+    content: renderTemplate(m.content, varsObj) 
+  }))
+
+  const configSource = useUnifiedConfig.value ? unifiedConfig : state.config;
 
   await streamChatSSE('/api/chat/send', { 
     model_id: modelId, 
     messages,
-    temperature: state.config.temperature,
-    top_p: state.config.top_p,
-    thinking: state.config.thinking
+    temperature: configSource.temperature,
+    top_p: configSource.top_p,
+    thinking: configSource.thinking
   }, {
     onToken(token) {
       state.streamContent += token
@@ -474,7 +576,7 @@ async function confirmSaveHistory() {
         await api.createDatasetItem(saveHistoryForm.value.datasetId, {
           messages: state.messages.map(m => ({ role: m.role, content: m.content })),
           expected_answer: "",
-          variables: {}
+          variables: parseVariables() || {}
         })
       }
     }
