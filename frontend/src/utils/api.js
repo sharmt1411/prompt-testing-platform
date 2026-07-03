@@ -216,6 +216,9 @@ export async function streamChatSSE(url, body, callbacks) {
           } else {
             // 默认 message 事件 → token
             const data = JSON.parse(eventData)
+            if (data.reasoning_content) {
+              callbacks.onReasoningToken?.(data.reasoning_content)
+            }
             if (data.content) {
               onToken?.(data.content)
             }

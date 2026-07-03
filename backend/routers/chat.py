@@ -82,6 +82,9 @@ async def chat_send(data: ChatSendRequest, db: aiosqlite.Connection = Depends(ge
                     # 发送统计信息事件
                     stats_json = chunk[7:]
                     yield f"event: stats\ndata: {stats_json}\n\n"
+                elif chunk.startswith("[REASONING]"):
+                    reasoning = chunk[11:]
+                    yield f"data: {json.dumps({'reasoning_content': reasoning})}\n\n"
                 else:
                     # 发送内容 token
                     yield f"data: {json.dumps({'content': chunk})}\n\n"
@@ -112,6 +115,9 @@ async def chat_regenerate(data: RegenerateRequest, db: aiosqlite.Connection = De
                 if chunk.startswith("[STATS]"):
                     stats_json = chunk[7:]
                     yield f"event: stats\ndata: {stats_json}\n\n"
+                elif chunk.startswith("[REASONING]"):
+                    reasoning = chunk[11:]
+                    yield f"data: {json.dumps({'reasoning_content': reasoning})}\n\n"
                 else:
                     yield f"data: {json.dumps({'content': chunk})}\n\n"
             yield "event: done\ndata: {}\n\n"

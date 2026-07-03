@@ -83,7 +83,11 @@ class OpenAIChatAdapter(BaseLLMAdapter):
         total_time = time.time() - start_time
         data = response.json()
 
-        content = data["choices"][0]["message"]["content"]
+        content = data["choices"][0]["message"].get("content", "")
+        reasoning_content = data["choices"][0]["message"].get("reasoning_content", "")
+        if content is None:
+            content = ""
+            
         usage = data.get("usage", {})
         input_tokens = usage.get("prompt_tokens", 0)
         output_tokens = usage.get("completion_tokens", 0)
@@ -108,11 +112,12 @@ class OpenAIChatAdapter(BaseLLMAdapter):
             "model": self.model_name,
             "stream": False,
             "response_content": content,
+            "reasoning_content": reasoning_content,
             "performance": stats.to_dict()
         }
         llm_req_logger.info(json.dumps(res_log, ensure_ascii=False))
 
-        return ChatResponse(content=content, stats=stats)
+        return ChatResponse(content=content, stats=stats, reasoning_content=reasoning_content)
 
     async def chat_stream(self, messages: List[ChatMessage]) -> AsyncGenerator[str, None]:
         """流式对话"""
@@ -165,6 +170,21 @@ class OpenAIChatAdapter(BaseLLMAdapter):
 
                     delta = choices[0].get("delta", {})
                     content = delta.get("content", "")
+                    reasoning_content = delta.get("reasoning_content", "")
+
+                    if reasoning_content:
+                        if first_token_time is None:
+                            first_token_time = time.time() - start_time
+                        
+                        chunk_log = {
+                            "type": "reasoning_chunk",
+                            "timestamp": time.time(),
+                            "model": self.model_name,
+                            "reasoning_content": reasoning_content
+                        }
+                        llm_req_logger.info(json.dumps(chunk_log, ensure_ascii=False))
+                        
+                        yield f"[REASONING]{reasoning_content}"
 
                     if content:
                         if first_token_time is None:

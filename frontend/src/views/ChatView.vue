@@ -164,7 +164,10 @@
                   <button class="btn btn-secondary btn-sm" @click="editingMsg = null">取消</button>
                 </div>
               </div>
-              <div v-else class="msg-content">{{ msg.content }}</div>
+              <div v-else class="msg-content">
+                <div v-if="msg.reasoning_content" style="padding: 10px; background: var(--bg-tertiary); border-left: 3px solid var(--primary-color); color: var(--text-secondary); margin-bottom: 8px; font-size: 13px; white-space: pre-wrap;">{{ msg.reasoning_content }}</div>
+                {{ msg.content }}
+              </div>
 
               <!-- 统计信息 -->
               <div class="msg-stats" v-if="msg.stats">
@@ -178,10 +181,13 @@
             <div v-if="isStreaming(modelId)" class="chat-message assistant">
               <div class="msg-role"><span>ASSISTANT</span></div>
               <div class="msg-content">
-                {{ getStreamingContent(modelId) }}
-                <span class="typing-indicator">
-                  <span></span><span></span><span></span>
-                </span>
+                <div v-if="getStreamingReasoningContent(modelId)" style="padding: 10px; background: var(--bg-tertiary); border-left: 3px solid var(--primary-color); color: var(--text-secondary); margin-bottom: 8px; font-size: 13px; white-space: pre-wrap;">{{ getStreamingReasoningContent(modelId) }}<span class="typing-indicator" v-if="!getStreamingContent(modelId)"><span></span><span></span><span></span></span></div>
+                <template v-if="getStreamingContent(modelId) || !getStreamingReasoningContent(modelId)">
+                  {{ getStreamingContent(modelId) }}
+                  <span class="typing-indicator">
+                    <span></span><span></span><span></span>
+                  </span>
+                </template>
               </div>
             </div>
           </div>
@@ -422,6 +428,7 @@ function ensureState(modelId) {
       messages: [], 
       streaming: false, 
       streamContent: '',
+      streamReasoningContent: '',
       showConfig: false,
       config: {
         temperature: defaultModel ? defaultModel.temperature : 1.0,
@@ -436,6 +443,7 @@ function ensureState(modelId) {
 function getMessages(modelId) { return ensureState(modelId).messages }
 function isStreaming(modelId) { return ensureState(modelId).streaming }
 function getStreamingContent(modelId) { return ensureState(modelId).streamContent }
+function getStreamingReasoningContent(modelId) { return ensureState(modelId).streamReasoningContent }
 
 const anyStreaming = computed(() => {
   return selectedModelIds.value.some(id => chatStates[id]?.streaming)
@@ -495,6 +503,7 @@ async function streamResponse(modelId) {
   
   state.streaming = true
   state.streamContent = ''
+  state.streamReasoningContent = ''
 
   const messages = state.messages.map(m => ({ 
     role: m.role, 
@@ -510,6 +519,10 @@ async function streamResponse(modelId) {
     top_p: configSource.top_p,
     thinking: configSource.thinking
   }, {
+    onReasoningToken(token) {
+      state.streamReasoningContent += token
+      scrollToBottom(modelId)
+    },
     onToken(token) {
       state.streamContent += token
       scrollToBottom(modelId)
@@ -519,22 +532,26 @@ async function streamResponse(modelId) {
       state.messages.push({
         role: 'assistant',
         content: state.streamContent,
+        reasoning_content: state.streamReasoningContent,
         stats,
       })
       state.streamContent = ''
+      state.streamReasoningContent = ''
       state.streaming = false
       scrollToBottom(modelId)
     },
     onDone() {
       if (state.streaming) {
         // 如果 stats 没来就结束了
-        if (state.streamContent) {
+        if (state.streamContent || state.streamReasoningContent) {
           state.messages.push({
             role: 'assistant',
             content: state.streamContent,
+            reasoning_content: state.streamReasoningContent,
           })
         }
         state.streamContent = ''
+        state.streamReasoningContent = ''
         state.streaming = false
         scrollToBottom(modelId)
       }
@@ -542,6 +559,7 @@ async function streamResponse(modelId) {
     onError(err) {
       state.streaming = false
       state.streamContent = ''
+      state.streamReasoningContent = ''
       showToast(`${getModelName(modelId)}: ${err}`, 'error')
     },
   })

@@ -37,6 +37,7 @@ class ChatResponse:
     """完整对话响应"""
     content: str
     stats: ChatStats
+    reasoning_content: str = ""
 
 
 class BaseLLMAdapter(ABC):
