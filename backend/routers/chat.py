@@ -73,7 +73,7 @@ async def chat_send(data: ChatSendRequest, db: aiosqlite.Connection = Depends(ge
     发送消息并获取流式响应（SSE）
     """
     adapter = await get_llm_adapter(data.model_id, db, data.temperature, data.top_p, data.thinking)
-    messages = [ChatMessage(role=m.role, content=m.content) for m in data.messages]
+    messages = [ChatMessage(role=m.role, content=m.content, reasoning_content=m.reasoning_content) for m in data.messages]
 
     async def event_stream():
         try:
@@ -107,7 +107,7 @@ async def chat_send(data: ChatSendRequest, db: aiosqlite.Connection = Depends(ge
 async def chat_regenerate(data: RegenerateRequest, db: aiosqlite.Connection = Depends(get_db)):
     """从指定节点重新生成（流式 SSE）"""
     adapter = await get_llm_adapter(data.model_id, db, data.temperature, data.top_p, data.thinking)
-    messages = [ChatMessage(role=m.role, content=m.content) for m in data.messages]
+    messages = [ChatMessage(role=m.role, content=m.content, reasoning_content=m.reasoning_content) for m in data.messages]
 
     async def event_stream():
         try:
@@ -184,6 +184,7 @@ async def get_conversation(conv_id: str, db: aiosqlite.Connection = Depends(get_
                 id=m["id"],
                 role=m["role"],
                 content=m["content"],
+                reasoning_content=m["reasoning_content"] if "reasoning_content" in m.keys() else None,
                 order_index=m["order_index"],
                 stats=json.loads(m["stats"]) if m["stats"] else None,
                 created_at=m["created_at"],
@@ -210,11 +211,11 @@ async def save_conversation(data: ConversationCreate, db: aiosqlite.Connection =
     for i, msg in enumerate(data.messages):
         msg_id = str(uuid.uuid4())
         await db.execute(
-            "INSERT INTO messages (id, conversation_id, role, content, order_index, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (msg_id, conv_id, msg.role, msg.content, i, now),
+            "INSERT INTO messages (id, conversation_id, role, content, reasoning_content, order_index, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (msg_id, conv_id, msg.role, msg.content, msg.reasoning_content, i, now),
         )
         msg_responses.append(MessageResponse(
-            id=msg_id, role=msg.role, content=msg.content,
+            id=msg_id, role=msg.role, content=msg.content, reasoning_content=msg.reasoning_content,
             order_index=i, created_at=now,
         ))
 
@@ -247,8 +248,8 @@ async def update_message(conv_id: str, msg_id: str, data: MessageUpdate, db: aio
 
     now = datetime.now(timezone.utc).isoformat()
     await db.execute(
-        "UPDATE messages SET content = ? WHERE id = ?",
-        (data.content, msg_id),
+        "UPDATE messages SET content = ?, reasoning_content = ? WHERE id = ?",
+        (data.content, data.reasoning_content, msg_id),
     )
     await db.execute(
         "UPDATE conversations SET updated_at = ? WHERE id = ?",
@@ -260,6 +261,7 @@ async def update_message(conv_id: str, msg_id: str, data: MessageUpdate, db: aio
         id=msg_id,
         role=msg["role"],
         content=data.content,
+        reasoning_content=data.reasoning_content,
         order_index=msg["order_index"],
         stats=json.loads(msg["stats"]) if msg["stats"] else None,
         created_at=msg["created_at"],

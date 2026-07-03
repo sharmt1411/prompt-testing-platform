@@ -42,9 +42,16 @@ class OpenAIChatAdapter(BaseLLMAdapter):
         }
 
     def _build_body(self, messages: List[ChatMessage], stream: bool = False) -> dict:
+        msgs_payload = []
+        for m in messages:
+            msg_dict = {"role": m.role, "content": m.content}
+            if getattr(m, "reasoning_content", None):
+                msg_dict["reasoning_content"] = m.reasoning_content
+            msgs_payload.append(msg_dict)
+
         body = {
             "model": self.model_name,
-            "messages": [{"role": m.role, "content": m.content} for m in messages],
+            "messages": msgs_payload,
             "temperature": self.temperature,
             "top_p": self.top_p,
             "stream": stream,

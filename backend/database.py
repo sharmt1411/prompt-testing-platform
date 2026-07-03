@@ -143,6 +143,11 @@ async def init_db():
             pass
 
         try:
+            await db.execute("ALTER TABLE messages ADD COLUMN reasoning_content TEXT")
+        except Exception:
+            pass
+
+        try:
             await db.execute("ALTER TABLE dataset_items ADD COLUMN name TEXT DEFAULT ''")
         except Exception:
             pass

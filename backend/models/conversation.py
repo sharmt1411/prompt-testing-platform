@@ -8,6 +8,7 @@ from typing import Optional, List
 class MessageData(BaseModel):
     role: str  # system / user / assistant
     content: str
+    reasoning_content: Optional[str] = None
 
 
 class ChatSendRequest(BaseModel):
@@ -21,6 +22,7 @@ class ChatSendRequest(BaseModel):
 
 class MessageUpdate(BaseModel):
     content: str
+    reasoning_content: Optional[str] = None
 
 
 class RegenerateRequest(BaseModel):
@@ -42,6 +44,7 @@ class MessageResponse(BaseModel):
     id: str
     role: str
     content: str
+    reasoning_content: Optional[str] = None
     order_index: int
     stats: Optional[dict] = None
     created_at: str

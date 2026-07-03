@@ -11,6 +11,7 @@ import time
 class ChatMessage:
     role: str
     content: str
+    reasoning_content: Optional[str] = None
 
 
 @dataclass

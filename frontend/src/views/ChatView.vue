@@ -153,6 +153,16 @@
                 v-if="editingMsg && editingMsg.modelId === modelId && editingMsg.index === idx"
                 style="margin-top: 6px;"
               >
+                <div v-if="msg.role === 'assistant'" style="margin-bottom: 8px;">
+                  <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;">思考过程 (Reasoning Content):</div>
+                  <textarea
+                    class="form-textarea"
+                    v-model="editingMsg.reasoning_content"
+                    rows="2"
+                    style="min-height: 40px; background: var(--bg-tertiary);"
+                  ></textarea>
+                </div>
+                <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;">{{ msg.role === 'assistant' ? '正式回复 (Content):' : '消息内容:' }}</div>
                 <textarea
                   class="form-textarea"
                   v-model="editingMsg.content"
@@ -509,7 +519,8 @@ async function streamResponse(modelId) {
 
   const messages = state.messages.map(m => ({ 
     role: m.role, 
-    content: renderTemplate(m.content, varsObj) 
+    content: renderTemplate(m.content, varsObj),
+    reasoning_content: m.reasoning_content || undefined
   }))
 
   const configSource = useUnifiedConfig.value ? unifiedConfig : state.config;
@@ -572,13 +583,17 @@ const editingMsg = ref(null)
 
 function editMessage(modelId, index) {
   const msg = ensureState(modelId).messages[index]
-  editingMsg.value = { modelId, index, content: msg.content }
+  editingMsg.value = { modelId, index, content: msg.content, reasoning_content: msg.reasoning_content || '' }
 }
 
 function saveEditMessage() {
   if (!editingMsg.value) return
-  const { modelId, index, content } = editingMsg.value
-  ensureState(modelId).messages[index].content = content
+  const { modelId, index, content, reasoning_content } = editingMsg.value
+  const msg = ensureState(modelId).messages[index]
+  msg.content = content
+  if (msg.role === 'assistant') {
+      msg.reasoning_content = reasoning_content
+  }
   editingMsg.value = null
 }
 
