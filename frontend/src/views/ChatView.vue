@@ -123,13 +123,14 @@
               <div class="msg-role">
                 <span>{{ roleLabels[msg.role] || msg.role }}</span>
                 <div class="msg-actions">
-                  <button class="btn btn-secondary btn-sm" @click="editMessage(modelId, idx)" title="编辑" style="font-size: 12px; padding: 4px 8px;">✏️ 编辑</button>
+                  <button class="btn btn-secondary btn-sm" @click="editMessage(modelId, idx)" title="编辑" style="font-size: 12px; padding: 4px 8px;" :disabled="msg.isStreaming">✏️ 编辑</button>
                   <button
-                    v-if="msg.role === 'user'"
+                    v-if="msg.role === 'user' || msg.role === 'assistant'"
                     class="btn btn-secondary btn-sm"
                     @click="regenerateFrom(modelId, idx)"
-                    title="从此处重新生成"
+                    title="重新生成回复"
                     style="font-size: 12px; padding: 4px 8px;"
+                    :disabled="msg.isStreaming"
                   >🔄 重新生成</button>
                 </div>
               </div>
@@ -159,8 +160,13 @@
                 </div>
               </div>
               <div v-else class="msg-content">
-                <div v-if="msg.reasoning_content" style="padding: 10px; background: var(--bg-tertiary); border-left: 3px solid var(--primary-color); color: var(--text-secondary); margin-bottom: 8px; font-size: 13px; white-space: pre-wrap;">{{ msg.reasoning_content }}</div>
-                {{ msg.content }}
+                <div v-if="msg.reasoning_content" style="padding: 10px; background: var(--bg-tertiary); border-left: 3px solid var(--primary-color); color: var(--text-secondary); margin-bottom: 8px; font-size: 13px; white-space: pre-wrap;">{{ msg.reasoning_content }}<span class="typing-indicator" v-if="msg.isStreaming && !msg.content"><span></span><span></span><span></span></span></div>
+                <template v-if="msg.content || !msg.reasoning_content">
+                  {{ msg.content }}
+                  <span class="typing-indicator" v-if="msg.isStreaming && (msg.content || !msg.reasoning_content)">
+                    <span></span><span></span><span></span>
+                  </span>
+                </template>
               </div>
 
               <!-- 统计信息 -->
@@ -171,19 +177,7 @@
               </div>
             </div>
 
-            <!-- 正在生成的消息 -->
-            <div v-if="isStreaming(modelId)" class="chat-message assistant">
-              <div class="msg-role"><span>ASSISTANT</span></div>
-              <div class="msg-content">
-                <div v-if="getStreamingReasoningContent(modelId)" style="padding: 10px; background: var(--bg-tertiary); border-left: 3px solid var(--primary-color); color: var(--text-secondary); margin-bottom: 8px; font-size: 13px; white-space: pre-wrap;">{{ getStreamingReasoningContent(modelId) }}<span class="typing-indicator" v-if="!getStreamingContent(modelId)"><span></span><span></span><span></span></span></div>
-                <template v-if="getStreamingContent(modelId) || !getStreamingReasoningContent(modelId)">
-                  {{ getStreamingContent(modelId) }}
-                  <span class="typing-indicator">
-                    <span></span><span></span><span></span>
-                  </span>
-                </template>
-              </div>
-            </div>
+
           </div>
         </div>
       </div>
@@ -492,22 +486,32 @@ async function sendMessage() {
   }
 }
 
-async function streamResponse(modelId) {
+async function streamResponse(modelId, targetIndex = null) {
   const state = ensureState(modelId)
   const varsObj = parseVariables()
   if (varsObj === null) return // JSON 格式错误，终止发送
   
-  state.streaming = true
-  state.streamContent = ''
-  state.streamReasoningContent = ''
+  let contextMessages = state.messages;
+  
+  if (targetIndex === null) {
+    targetIndex = state.messages.length;
+    state.messages.push({ role: 'assistant', content: '', reasoning_content: '', isStreaming: true });
+    contextMessages = state.messages.slice(0, targetIndex);
+  } else {
+    contextMessages = state.messages.slice(0, targetIndex);
+  }
 
-  const messages = state.messages.map(m => ({ 
+  state.streaming = true
+
+  const messages = contextMessages.map(m => ({ 
     role: m.role, 
     content: renderTemplate(m.content, varsObj),
     reasoning_content: m.reasoning_content || undefined
   }))
 
   const configSource = useUnifiedConfig.value ? unifiedConfig : state.config;
+
+  const shouldScroll = targetIndex === state.messages.length - 1;
 
   await streamChatSSE('/api/chat/send', { 
     model_id: modelId, 
@@ -517,46 +521,39 @@ async function streamResponse(modelId) {
     thinking: configSource.thinking
   }, {
     onReasoningToken(token) {
-      state.streamReasoningContent += token
-      scrollToBottom(modelId)
+      if (state.messages[targetIndex]) {
+        state.messages[targetIndex].reasoning_content = (state.messages[targetIndex].reasoning_content || '') + token
+        if (shouldScroll) scrollToBottom(modelId)
+      }
     },
     onToken(token) {
-      state.streamContent += token
-      scrollToBottom(modelId)
+      if (state.messages[targetIndex]) {
+        state.messages[targetIndex].content += token
+        if (shouldScroll) scrollToBottom(modelId)
+      }
     },
     onStats(stats) {
-      // 将统计信息附加到最后的 assistant 消息
-      state.messages.push({
-        role: 'assistant',
-        content: state.streamContent,
-        reasoning_content: state.streamReasoningContent,
-        stats,
-      })
-      state.streamContent = ''
-      state.streamReasoningContent = ''
+      if (state.messages[targetIndex]) {
+        state.messages[targetIndex].stats = stats
+        state.messages[targetIndex].isStreaming = false
+      }
       state.streaming = false
-      scrollToBottom(modelId)
+      if (shouldScroll) scrollToBottom(modelId)
     },
     onDone() {
       if (state.streaming) {
-        // 如果 stats 没来就结束了
-        if (state.streamContent || state.streamReasoningContent) {
-          state.messages.push({
-            role: 'assistant',
-            content: state.streamContent,
-            reasoning_content: state.streamReasoningContent,
-          })
+        if (state.messages[targetIndex]) {
+          state.messages[targetIndex].isStreaming = false
         }
-        state.streamContent = ''
-        state.streamReasoningContent = ''
         state.streaming = false
-        scrollToBottom(modelId)
+        if (shouldScroll) scrollToBottom(modelId)
       }
     },
     onError(err) {
+      if (state.messages[targetIndex]) {
+        state.messages[targetIndex].isStreaming = false
+      }
       state.streaming = false
-      state.streamContent = ''
-      state.streamReasoningContent = ''
       showToast(`${getModelName(modelId)}: ${err}`, 'error')
     },
   })
@@ -584,10 +581,24 @@ function saveEditMessage() {
 // 重新生成
 async function regenerateFrom(modelId, index) {
   const state = ensureState(modelId)
-  // 保留到指定位置的消息（包含当前 user 消息）
-  const messagesUpTo = state.messages.slice(0, index + 1)
-  state.messages = messagesUpTo
-  await streamResponse(modelId)
+  
+  let userIndex = index;
+  let assistantIndex = index + 1;
+  
+  if (state.messages[index].role === 'assistant') {
+    userIndex = index - 1;
+    assistantIndex = index;
+  }
+  
+  if (userIndex < 0 || state.messages[userIndex].role !== 'user') return;
+  
+  if (assistantIndex < state.messages.length && state.messages[assistantIndex].role === 'assistant') {
+    state.messages[assistantIndex] = { role: 'assistant', content: '', reasoning_content: '', isStreaming: true };
+  } else {
+    state.messages.splice(assistantIndex, 0, { role: 'assistant', content: '', reasoning_content: '', isStreaming: true });
+  }
+
+  await streamResponse(modelId, assistantIndex)
 }
 
 // 清空对话
