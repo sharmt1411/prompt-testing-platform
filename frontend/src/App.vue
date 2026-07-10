@@ -109,13 +109,14 @@ onMounted(() => {
 // Toast 通知系统
 const toasts = ref([])
 
-function showToast(message, type = 'success') {
+function showToast(message, type = 'success', duration = 0) {
   const toast = { message, type }
   toasts.value.push(toast)
+  const autoCloseDuration = duration || (type === 'error' ? 8000 : 3000)
   setTimeout(() => {
     const idx = toasts.value.indexOf(toast)
     if (idx > -1) toasts.value.splice(idx, 1)
-  }, 3000)
+  }, autoCloseDuration)
 }
 
 provide('showToast', showToast)

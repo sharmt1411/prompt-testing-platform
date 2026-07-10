@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div style="display: flex; flex-direction: column; height: 100%;">
     <div class="page-header">
       <h1 class="page-title">🕐 历史记录</h1>
     </div>
