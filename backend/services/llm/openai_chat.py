@@ -57,10 +57,17 @@ class OpenAIChatAdapter(BaseLLMAdapter):
             "stream": stream,
         }
         
-        # 显式关闭思考模式的兼容处理
-        if not self.thinking:
-            body["thinking"] = {"type": "disabled"}
-            body["enable_thinking"] = False
+        # ─── 思考参数构建（基于检测结果）───
+        # thinking_on_param / thinking_off_param 决定下发哪种参数格式
+        # unknown: 尚未检测，安全起见不发任何参数
+        # none: 已检测，无法通过参数控制，不发
+        param = self.thinking_on_param if self.thinking else self.thinking_off_param
+        if param == "thinking_object":
+            state = "enabled" if self.thinking else "disabled"
+            body["thinking"] = {"type": state}
+        elif param == "enable_thinking_bool":
+            body["enable_thinking"] = self.thinking
+        # param == "none" / "unknown" → 不发任何控制参数
             
         if stream:
             body["stream_options"] = {"include_usage": True}

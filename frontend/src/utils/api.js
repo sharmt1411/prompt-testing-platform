@@ -73,6 +73,9 @@ export const api = {
   getEvalTasks: () => request('/eval/tasks'),
   getEvalTask: (id) => request(`/eval/tasks/${id}`),
   deleteEvalTask: (id) => request(`/eval/tasks/${id}`, { method: 'DELETE' }),
+
+  // Detect
+  detectThinking: (data) => request('/detect/thinking', { method: 'POST', body: data }),
 }
 
 /**

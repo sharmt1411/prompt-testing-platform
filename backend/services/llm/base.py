@@ -52,6 +52,8 @@ class BaseLLMAdapter(ABC):
         temperature: float = 1.0,
         top_p: float = 1.0,
         thinking: bool = False,
+        thinking_off_param: str = "unknown",
+        thinking_on_param: str = "unknown",
     ):
         self.api_key = api_key
         self.model_name = model_name
@@ -59,6 +61,8 @@ class BaseLLMAdapter(ABC):
         self.temperature = temperature
         self.top_p = top_p
         self.thinking = thinking
+        self.thinking_off_param = thinking_off_param
+        self.thinking_on_param = thinking_on_param
 
     @abstractmethod
     async def chat(self, messages: List[ChatMessage]) -> ChatResponse:

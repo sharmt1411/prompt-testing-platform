@@ -1,0 +1,154 @@
+"""
+思考参数兼容性检测路由
+"""
+import httpx
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from typing import Optional
+import aiosqlite
+
+from backend.database import get_db
+from backend.utils.crypto import decrypt_key
+
+router = APIRouter(prefix="/api/detect", tags=["Detect"])
+
+TEST_PROMPT = "11.1*0.991=?"
+MAX_TOKENS = 100
+
+
+class DetectThinkingRequest(BaseModel):
+    api_key_id: str
+    model_name: str
+
+
+class StepResult(BaseModel):
+    status: int
+    has_reasoning: bool
+    error: Optional[str] = None
+
+
+class DetectThinkingResponse(BaseModel):
+    thinking_default: str   # on / off
+    thinking_off_param: str # none / thinking_object / enable_thinking_bool / unknown
+    thinking_on_param: str  # none / thinking_object / enable_thinking_bool / unknown
+    details: dict
+
+
+async def _probe(
+    url: str,
+    headers: dict,
+    model_name: str,
+    extra_params: dict,
+) -> StepResult:
+    """发送一次探测请求，返回是否有 reasoning_content。"""
+    payload = {
+        "model": model_name,
+        "messages": [{"role": "user", "content": TEST_PROMPT}],
+        "max_tokens": MAX_TOKENS,
+        **extra_params,
+    }
+    try:
+        async with httpx.AsyncClient(timeout=40.0) as client:
+            resp = await client.post(url, headers=headers, json=payload)
+        status = resp.status_code
+        if status != 200:
+            body = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
+            err = body.get("error", {}).get("message", f"HTTP {status}")
+            return StepResult(status=status, has_reasoning=False, error=err)
+
+        data = resp.json()
+        message = data.get("choices", [{}])[0].get("message", {})
+        content = message.get("content", "") or ""
+        reasoning = message.get("reasoning_content", "") or ""
+        has_reasoning = bool(reasoning) or "<think>" in content
+        return StepResult(status=200, has_reasoning=has_reasoning)
+    except Exception as e:
+        return StepResult(status=0, has_reasoning=False, error=str(e))
+
+
+@router.post("/thinking", response_model=DetectThinkingResponse)
+async def detect_thinking(data: DetectThinkingRequest, db: aiosqlite.Connection = Depends(get_db)):
+    """
+    自动检测模型对思考参数的支持情况。
+    
+    ⚠️ 注意：此操作会向模型 API 发送最多 5 次真实请求，可能产生少量 Token 费用。
+    
+    检测流程：
+    1. 不带参数 → 探测默认状态 (thinking_default)
+    2. 如果默认 ON：分别测试两种「关闭」参数
+    3. 如果默认 OFF：分别测试两种「开启」参数
+    """
+    # 获取 API Key
+    cursor = await db.execute("SELECT * FROM api_keys WHERE id = ?", (data.api_key_id,))
+    key_row = await cursor.fetchone()
+    if not key_row:
+        raise HTTPException(status_code=404, detail="API Key 不存在")
+
+    api_key = decrypt_key(key_row["encrypted_key"])
+    base_url = (key_row["base_url"] or "https://api.openai.com/v1").rstrip("/")
+    url = f"{base_url}/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+
+    details = {}
+
+    # ─── Step 1: 默认状态（无附加参数）───
+    step1 = await _probe(url, headers, data.model_name, {})
+    details["step1"] = {"desc": "无参数默认请求", "status": step1.status, "has_reasoning": step1.has_reasoning, "error": step1.error}
+
+    if step1.status != 200:
+        raise HTTPException(status_code=502, detail=f"模型请求失败（Step1）: {step1.error}")
+
+    thinking_default = "on" if step1.has_reasoning else "off"
+    thinking_off_param = "unknown"
+    thinking_on_param = "unknown"
+
+    if thinking_default == "on":
+        # ─── Step 2: 尝试用 thinking 对象格式关闭 ───
+        step2 = await _probe(url, headers, data.model_name, {"thinking": {"type": "disabled"}})
+        details["step2"] = {"desc": "thinking对象格式关闭", "status": step2.status, "has_reasoning": step2.has_reasoning, "error": step2.error}
+
+        if step2.status == 200 and not step2.has_reasoning:
+            thinking_off_param = "thinking_object"
+        else:
+            # ─── Step 3: 尝试用 enable_thinking 布尔格式关闭 ───
+            step3 = await _probe(url, headers, data.model_name, {"enable_thinking": False})
+            details["step3"] = {"desc": "enable_thinking布尔格式关闭", "status": step3.status, "has_reasoning": step3.has_reasoning, "error": step3.error}
+
+            if step3.status == 200 and not step3.has_reasoning:
+                thinking_off_param = "enable_thinking_bool"
+            else:
+                # 两种都不行（报错或无效）
+                thinking_off_param = "none"
+
+        # 如果默认 ON，则 thinking_on_param = none（已经默认开启，无需参数）
+        thinking_on_param = "none"
+
+    else:
+        # thinking_default == "off"，尝试开启
+        thinking_off_param = "none"  # 已经默认关闭，无需参数
+
+        # ─── Step 2: 尝试用 thinking 对象格式开启 ───
+        step2 = await _probe(url, headers, data.model_name, {"thinking": {"type": "enabled"}})
+        details["step2"] = {"desc": "thinking对象格式开启", "status": step2.status, "has_reasoning": step2.has_reasoning, "error": step2.error}
+
+        if step2.status == 200 and step2.has_reasoning:
+            thinking_on_param = "thinking_object"
+        else:
+            # ─── Step 3: 尝试用 enable_thinking 布尔格式开启 ───
+            step3 = await _probe(url, headers, data.model_name, {"enable_thinking": True})
+            details["step3"] = {"desc": "enable_thinking布尔格式开启", "status": step3.status, "has_reasoning": step3.has_reasoning, "error": step3.error}
+
+            if step3.status == 200 and step3.has_reasoning:
+                thinking_on_param = "enable_thinking_bool"
+            else:
+                thinking_on_param = "none"
+
+    return DetectThinkingResponse(
+        thinking_default=thinking_default,
+        thinking_off_param=thinking_off_param,
+        thinking_on_param=thinking_on_param,
+        details=details,
+    )

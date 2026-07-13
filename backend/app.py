@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.database import init_db
-from backend.routers import keys, models, chat, settings, datasets, evaluation
+from backend.routers import keys, models, chat, settings, datasets, evaluation, detect
 import config
 
 
@@ -44,6 +44,7 @@ app.include_router(chat.router)
 app.include_router(settings.router)
 app.include_router(datasets.router)
 app.include_router(evaluation.router)
+app.include_router(detect.router)
 
 
 # 静态文件托管（前端打包产物）

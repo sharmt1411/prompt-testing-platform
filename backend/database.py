@@ -50,6 +50,9 @@ async def init_db():
                 temperature REAL DEFAULT 1.0,
                 top_p REAL DEFAULT 1.0,
                 thinking INTEGER DEFAULT 0,
+                thinking_default TEXT DEFAULT 'unknown',
+                thinking_off_param TEXT DEFAULT 'unknown',
+                thinking_on_param TEXT DEFAULT 'unknown',
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 FOREIGN KEY (api_key_id) REFERENCES api_keys(id) ON DELETE CASCADE
@@ -144,6 +147,20 @@ async def init_db():
 
         try:
             await db.execute("ALTER TABLE messages ADD COLUMN reasoning_content TEXT")
+        except Exception:
+            pass
+
+        # 思考参数兼容性字段迁移
+        try:
+            await db.execute("ALTER TABLE models ADD COLUMN thinking_default TEXT DEFAULT 'unknown'")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE models ADD COLUMN thinking_off_param TEXT DEFAULT 'unknown'")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE models ADD COLUMN thinking_on_param TEXT DEFAULT 'unknown'")
         except Exception:
             pass
 

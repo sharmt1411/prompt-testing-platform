@@ -13,6 +13,9 @@ class ModelConfigCreate(BaseModel):
     temperature: float = 1.0
     top_p: float = 1.0
     thinking: bool = False
+    thinking_default: str = "unknown"    # unknown / on / off
+    thinking_off_param: str = "unknown"  # unknown / none / thinking_object / enable_thinking_bool
+    thinking_on_param: str = "unknown"   # unknown / none / thinking_object / enable_thinking_bool
 
 
 class ModelConfigUpdate(BaseModel):
@@ -23,6 +26,9 @@ class ModelConfigUpdate(BaseModel):
     temperature: Optional[float] = None
     top_p: Optional[float] = None
     thinking: Optional[bool] = None
+    thinking_default: Optional[str] = None
+    thinking_off_param: Optional[str] = None
+    thinking_on_param: Optional[str] = None
 
 
 class ModelConfigResponse(BaseModel):
@@ -34,5 +40,8 @@ class ModelConfigResponse(BaseModel):
     temperature: float
     top_p: float
     thinking: bool
+    thinking_default: str
+    thinking_off_param: str
+    thinking_on_param: str
     created_at: str
     updated_at: str

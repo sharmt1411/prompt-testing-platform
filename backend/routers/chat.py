@@ -52,6 +52,8 @@ async def get_llm_adapter(
         "temperature": override_temp if override_temp is not None else model["temperature"],
         "top_p": override_top_p if override_top_p is not None else model["top_p"],
         "thinking": override_thinking if override_thinking is not None else bool(model["thinking"]),
+        "thinking_off_param": model["thinking_off_param"] or "unknown",
+        "thinking_on_param": model["thinking_on_param"] or "unknown",
     }
 
     if api_format == "openai_chat":

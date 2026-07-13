@@ -54,7 +54,7 @@
         
         <div style="display: flex; align-items: center; gap: 12px;">
           <span style="font-size: 13px; color: var(--text-secondary); white-space: nowrap;">思考模式 (Thinking)</span>
-          <div class="toggle" :class="{ active: unifiedConfig.thinking }" @click="unifiedConfig.thinking = !unifiedConfig.thinking"></div>
+          <div class="toggle" :class="{ active: unifiedConfig.thinking }" @click="toggleUnifiedThinking"></div>
         </div>
       </div>
     </div>
@@ -108,7 +108,7 @@
             </div>
             <div style="display: flex; align-items: center; justify-content: space-between; color: var(--text-secondary);">
               <span>思考模式 (Thinking)</span>
-              <div class="toggle" :class="{ active: ensureState(modelId).config.thinking }" @click="ensureState(modelId).config.thinking = !ensureState(modelId).config.thinking"></div>
+              <div class="toggle" :class="{ active: ensureState(modelId).config.thinking }" @click="toggleModelThinking(modelId)"></div>
             </div>
           </div>
 
@@ -447,6 +447,50 @@ function getModelDetail(id) {
   const m = allModels.value.find(m => m.id === id)
   return m ? m.model_name : ''
 }
+
+// 思考模式切换（含兼容性检查提示）
+function getThinkingWarning(modelId, newThinkingState) {
+  const model = allModels.value.find(m => m.id === modelId)
+  if (!model) return null
+
+  const param = newThinkingState ? model.thinking_on_param : model.thinking_off_param
+
+  if (param === 'unknown') {
+    return `⚠️ ${model.name} 尚未检测思考参数兼容性，切换可能无实际效果。建议在设置页对该模型执行检测。`
+  }
+  if (param === 'none') {
+    const dir = newThinkingState ? '开启' : '关闭'
+    return `⚠️ ${model.name} 不支持通过参数${dir}思考，该操作不会下发控制参数。`
+  }
+  return null
+}
+
+function toggleUnifiedThinking() {
+  const newVal = !unifiedConfig.thinking
+  unifiedConfig.thinking = newVal
+
+  // 检查所有选中模型的兼容性
+  const warnings = new Set()
+  for (const modelId of selectedModelIds.value) {
+    const w = getThinkingWarning(modelId, newVal)
+    if (w) warnings.add(w)
+  }
+  if (warnings.size === 1) {
+    showToast([...warnings][0], 'warning')
+  } else if (warnings.size > 1) {
+    showToast(`⚠️ 部分模型不支持思考参数控制，请前往设置页查看各模型的兼容性状态。`, 'warning')
+  }
+}
+
+function toggleModelThinking(modelId) {
+  const state = ensureState(modelId)
+  const newVal = !state.config.thinking
+  state.config.thinking = newVal
+
+  const w = getThinkingWarning(modelId, newVal)
+  if (w) showToast(w, 'warning')
+}
+
 
 // 消息滚动
 const msgRefs = {}
