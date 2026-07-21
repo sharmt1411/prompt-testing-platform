@@ -46,6 +46,8 @@ class ConversationCreate(BaseModel):
     name: str
     model_id: Optional[str] = None
     messages: List[MessageData] = []
+    system_prompt: str = ""
+    tools: str = ""
 
 
 class MessageResponse(BaseModel):
@@ -66,6 +68,8 @@ class ConversationResponse(BaseModel):
     name: str
     model_id: Optional[str] = None
     messages: List[MessageResponse] = []
+    system_prompt: str = ""
+    tools: str = ""
     created_at: str
     updated_at: str
 

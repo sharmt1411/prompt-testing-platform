@@ -2,11 +2,11 @@
 数据集数据模型
 """
 from pydantic import BaseModel
-from typing import Optional, List, Dict
+from typing import Optional, List, Dict, Any
 
 
 class DatasetItemData(BaseModel):
-    messages: List[Dict[str, str]]  # [{"role": "user", "content": "..."}]
+    messages: List[Dict[str, Any]]  # [{"role": "user", "content": "..."}]
     expected_answer: str = ""
     variables: Dict[str, str] = {}
 
@@ -25,17 +25,21 @@ class DatasetUpdate(BaseModel):
 class DatasetItemCreate(BaseModel):
     name: str = ""
     description: str = ""
-    messages: List[Dict[str, str]]
+    messages: List[Dict[str, Any]]
     expected_answer: str = ""
     variables: Dict[str, str] = {}
+    system_prompt: str = ""
+    tools: str = ""
 
 
 class DatasetItemUpdate(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
-    messages: Optional[List[Dict[str, str]]] = None
+    messages: Optional[List[Dict[str, Any]]] = None
     expected_answer: Optional[str] = None
     variables: Optional[Dict[str, str]] = None
+    system_prompt: Optional[str] = None
+    tools: Optional[str] = None
 
 
 class DatasetItemResponse(BaseModel):
@@ -43,9 +47,11 @@ class DatasetItemResponse(BaseModel):
     dataset_id: str
     name: str = ""
     description: str = ""
-    messages: List[Dict[str, str]]
+    messages: List[Dict[str, Any]]
     expected_answer: str
     variables: Dict[str, str]
+    system_prompt: str = ""
+    tools: str = ""
     order_index: int
     created_at: str
 

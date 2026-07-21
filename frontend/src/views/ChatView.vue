@@ -219,10 +219,10 @@
       <!-- 输入区域 -->
       <div class="chat-input-area">
         <!-- System Prompt -->
-        <div v-if="showSystemPrompt" style="margin-bottom: 10px; width: 100%; max-width: 800px;">
+        <div v-if="activePanel === 'system'" style="margin-bottom: 10px; width: 100%; max-width: 800px;">
           <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
             <label class="form-label" style="margin: 0;">SYSTEM PROMPT</label>
-            <button class="btn-icon btn-sm" @click="showSystemPrompt = false" style="width: 20px; height: 20px; font-size: 10px;">✕</button>
+            <button class="btn-icon btn-sm" @click="activePanel = null" style="width: 20px; height: 20px; font-size: 10px;">✕</button>
           </div>
           <textarea
             class="form-textarea"
@@ -234,10 +234,10 @@
           ></textarea>
         </div>
         <!-- Variables -->
-        <div v-if="showVariables" style="margin-bottom: 10px; width: 100%; max-width: 800px;">
+        <div v-if="activePanel === 'variables'" style="margin-bottom: 10px; width: 100%; max-width: 800px;">
           <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
             <label class="form-label" style="margin: 0;">变量 (VARIABLES) - JSON格式</label>
-            <button class="btn-icon btn-sm" @click="showVariables = false" style="width: 20px; height: 20px; font-size: 10px;">✕</button>
+            <button class="btn-icon btn-sm" @click="activePanel = null" style="width: 20px; height: 20px; font-size: 10px;">✕</button>
           </div>
           <textarea
             class="form-textarea"
@@ -249,10 +249,10 @@
           ></textarea>
         </div>
         <!-- Tools -->
-        <div v-if="showTools" style="margin-bottom: 10px; width: 100%; max-width: 800px;">
+        <div v-if="activePanel === 'tools'" style="margin-bottom: 10px; width: 100%; max-width: 800px;">
           <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
             <label class="form-label" style="margin: 0;">工具 (TOOLS) - JSON数组格式</label>
-            <button class="btn-icon btn-sm" @click="showTools = false" style="width: 20px; height: 20px; font-size: 10px;">✕</button>
+            <button class="btn-icon btn-sm" @click="activePanel = null" style="width: 20px; height: 20px; font-size: 10px;">✕</button>
           </div>
           <textarea
             class="form-textarea"
@@ -266,23 +266,23 @@
         <div class="chat-input-wrapper">
           <div style="display: flex; flex-direction: column; gap: 4px; padding-right: 8px; margin-right: 8px;">
             <button
-              v-if="!showSystemPrompt"
               class="btn-icon"
-              @click="showSystemPrompt = true"
+              :class="{ 'btn-primary': activePanel === 'system' }"
+              @click="togglePanel('system')"
               title="设置 System Prompt"
               style="font-size: 14px;"
             >📋</button>
             <button
-              v-if="!showVariables"
               class="btn-icon"
-              @click="showVariables = true"
+              :class="{ 'btn-primary': activePanel === 'variables' }"
+              @click="togglePanel('variables')"
               title="设置 变量(Variables)"
               style="font-size: 14px;"
             >🔣</button>
             <button
-              v-if="!showTools"
               class="btn-icon"
-              @click="showTools = true"
+              :class="{ 'btn-primary': activePanel === 'tools' }"
+              @click="togglePanel('tools')"
               title="设置 工具(Tools)"
               style="font-size: 14px;"
             >🛠️</button>
@@ -389,6 +389,18 @@
             </option>
           </select>
         </div>
+        <div class="form-group" v-if="loadDatasetForm.itemId">
+          <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 12px; font-size: 13px;">
+            <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+              <input type="checkbox" v-model="loadDatasetForm.loadSystem" />
+              加载历史系统提示词 (System Prompt)
+            </label>
+            <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+              <input type="checkbox" v-model="loadDatasetForm.loadTools" />
+              加载历史工具配置 (Tools)
+            </label>
+          </div>
+        </div>
         <div class="modal-actions">
           <button class="btn btn-secondary" @click="showLoadDatasetModal = false">取消</button>
           <button class="btn btn-primary" @click="confirmLoadDatasetItem">载入</button>
@@ -455,11 +467,17 @@ const allModels = ref([])
 const selectedModelIds = ref([])
 const userInput = ref('')
 const systemPrompt = ref('')
-const showSystemPrompt = ref(false)
-const showVariables = ref(false)
 const variablesStr = ref('')
-const showTools = ref(false)
 const toolsStr = ref('')
+const activePanel = ref(null) // 'system' | 'variables' | 'tools' | null
+
+function togglePanel(panel) {
+  if (activePanel.value === panel) {
+    activePanel.value = null
+  } else {
+    activePanel.value = panel
+  }
+}
 
 const useUnifiedConfig = ref(false)
 const unifiedConfig = reactive({
@@ -876,6 +894,8 @@ async function confirmSaveHistory() {
         name: convName,
         model_id: modelId,
         messages: state.messages.map(m => ({ role: m.role, content: m.content, reasoning_content: m.reasoning_content, tool_calls: m.tool_calls, tool_call_id: m.tool_call_id, name: m.name })),
+        system_prompt: systemPrompt.value.trim(),
+        tools: toolsStr.value.trim()
       })
       
       if (saveHistoryForm.value.saveToDataset && saveHistoryForm.value.datasetId) {
@@ -884,7 +904,9 @@ async function confirmSaveHistory() {
           description: "",
           messages: state.messages.map(m => ({ role: m.role, content: m.content, reasoning_content: m.reasoning_content, tool_calls: m.tool_calls, tool_call_id: m.tool_call_id, name: m.name })),
           expected_answer: "",
-          variables: parseVariables() || {}
+          variables: parseVariables() || {},
+          system_prompt: systemPrompt.value.trim(),
+          tools: toolsStr.value.trim()
         })
       }
     }
@@ -935,7 +957,9 @@ async function confirmSaveToDataset() {
       description: saveDatasetForm.value.description,
       messages: msgs,
       expected_answer: expected,
-      variables: {}
+      variables: {},
+      system_prompt: systemPrompt.value.trim(),
+      tools: toolsStr.value.trim()
     })
     showToast('成功保存到数据集！')
     showSaveDatasetModal.value = false
@@ -946,11 +970,11 @@ async function confirmSaveToDataset() {
 
 // ====== 载入用例逻辑 ======
 const showLoadDatasetModal = ref(false)
-const loadDatasetForm = ref({ datasetId: '', itemId: '' })
+const loadDatasetForm = ref({ datasetId: '', itemId: '', loadSystem: true, loadTools: true })
 const datasetItemsForLoad = ref([])
 
 async function openLoadDatasetModal() {
-  loadDatasetForm.value = { datasetId: '', itemId: '' }
+  loadDatasetForm.value = { datasetId: '', itemId: '', loadSystem: true, loadTools: true }
   datasetItemsForLoad.value = []
   try {
     allDatasets.value = await api.getDatasets()
@@ -978,7 +1002,17 @@ function confirmLoadDatasetItem() {
 
   // 回填 variables
   variablesStr.value = JSON.stringify(item.variables, null, 2)
-  showVariables.value = Object.keys(item.variables).length > 0
+  if (Object.keys(item.variables).length > 0) activePanel.value = 'variables'
+  
+  // 回填 system prompt 和 tools
+  if (loadDatasetForm.value.loadSystem && item.system_prompt) {
+    systemPrompt.value = item.system_prompt
+    activePanel.value = 'system'
+  }
+  if (loadDatasetForm.value.loadTools && item.tools) {
+    toolsStr.value = item.tools
+    activePanel.value = 'tools'
+  }
   
   // 给每一个选中的模型同步 messages
   for (const modelId of selectedModelIds.value) {

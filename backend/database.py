@@ -186,6 +186,26 @@ async def init_db():
         except Exception:
             pass
 
+        # 添加 system_prompt 和 tools 到 conversations
+        try:
+            await db.execute("ALTER TABLE conversations ADD COLUMN system_prompt TEXT DEFAULT ''")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE conversations ADD COLUMN tools TEXT DEFAULT ''")
+        except Exception:
+            pass
+
+        # 添加 system_prompt 和 tools 到 dataset_items
+        try:
+            await db.execute("ALTER TABLE dataset_items ADD COLUMN system_prompt TEXT DEFAULT ''")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE dataset_items ADD COLUMN tools TEXT DEFAULT ''")
+        except Exception:
+            pass
+
         # 全局设置表
         await db.execute("""
             CREATE TABLE IF NOT EXISTS settings (

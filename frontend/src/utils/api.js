@@ -21,7 +21,8 @@ export async function request(path, options = {}) {
 
   if (!response.ok) {
     const error = await response.json().catch(() => ({ detail: '请求失败' }))
-    throw new Error(error.detail || `HTTP ${response.status}`)
+    const detailMsg = typeof error.detail === 'object' ? JSON.stringify(error.detail) : error.detail;
+    throw new Error(detailMsg || `HTTP ${response.status}`)
   }
 
   return response.json()

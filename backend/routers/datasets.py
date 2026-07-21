@@ -97,6 +97,8 @@ async def get_dataset(dataset_id: str, db: aiosqlite.Connection = Depends(get_db
             "messages": json.loads(r["messages"]),
             "expected_answer": r["expected_answer"],
             "variables": json.loads(r["variables"]),
+            "system_prompt": r["system_prompt"] if "system_prompt" in r.keys() else "",
+            "tools": r["tools"] if "tools" in r.keys() else "",
             "order_index": r["order_index"],
             "created_at": r["created_at"]
         })
@@ -176,10 +178,11 @@ async def create_dataset_item(dataset_id: str, data: DatasetItemCreate, db: aios
     
     await db.execute(
         """INSERT INTO dataset_items 
-           (id, dataset_id, name, description, messages, expected_answer, variables, order_index, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+           (id, dataset_id, name, description, messages, expected_answer, variables, system_prompt, tools, order_index, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (item_id, dataset_id, data.name, data.description, json.dumps(data.messages, ensure_ascii=False),
          data.expected_answer, json.dumps(data.variables, ensure_ascii=False),
+         data.system_prompt, data.tools,
          order_index, now)
     )
     # 更新数据集更新时间
@@ -194,6 +197,8 @@ async def create_dataset_item(dataset_id: str, data: DatasetItemCreate, db: aios
         "messages": data.messages,
         "expected_answer": data.expected_answer,
         "variables": data.variables,
+        "system_prompt": data.system_prompt,
+        "tools": data.tools,
         "order_index": order_index,
         "created_at": now
     }
@@ -224,6 +229,12 @@ async def update_dataset_item(dataset_id: str, item_id: str, data: DatasetItemUp
     if data.variables is not None:
         updates.append("variables = ?")
         params.append(json.dumps(data.variables, ensure_ascii=False))
+    if data.system_prompt is not None:
+        updates.append("system_prompt = ?")
+        params.append(data.system_prompt)
+    if data.tools is not None:
+        updates.append("tools = ?")
+        params.append(data.tools)
         
     if updates:
         params.append(item_id)
@@ -243,6 +254,8 @@ async def update_dataset_item(dataset_id: str, item_id: str, data: DatasetItemUp
         "messages": json.loads(row["messages"]),
         "expected_answer": row["expected_answer"],
         "variables": json.loads(row["variables"]),
+        "system_prompt": row["system_prompt"] if "system_prompt" in row.keys() else "",
+        "tools": row["tools"] if "tools" in row.keys() else "",
         "order_index": row["order_index"],
         "created_at": row["created_at"]
     }

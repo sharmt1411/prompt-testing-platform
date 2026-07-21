@@ -187,6 +187,8 @@ async def get_conversation(conv_id: str, db: aiosqlite.Connection = Depends(get_
         id=conv["id"],
         name=conv["name"],
         model_id=conv["model_id"],
+        system_prompt=conv["system_prompt"] if "system_prompt" in conv.keys() else "",
+        tools=conv["tools"] if "tools" in conv.keys() else "",
         messages=[
             MessageResponse(
                 id=m["id"],
@@ -214,8 +216,8 @@ async def save_conversation(data: ConversationCreate, db: aiosqlite.Connection =
     now = datetime.now(timezone.utc).isoformat()
 
     await db.execute(
-        "INSERT INTO conversations (id, name, model_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-        (conv_id, data.name, data.model_id, now, now),
+        "INSERT INTO conversations (id, name, model_id, system_prompt, tools, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (conv_id, data.name, data.model_id, data.system_prompt, data.tools, now, now),
     )
 
     msg_responses = []
@@ -235,6 +237,7 @@ async def save_conversation(data: ConversationCreate, db: aiosqlite.Connection =
 
     return ConversationResponse(
         id=conv_id, name=data.name, model_id=data.model_id,
+        system_prompt=data.system_prompt, tools=data.tools,
         messages=msg_responses, created_at=now, updated_at=now,
     )
 
