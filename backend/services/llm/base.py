@@ -12,6 +12,9 @@ class ChatMessage:
     role: str
     content: str
     reasoning_content: Optional[str] = None
+    tool_calls: Optional[list] = None
+    tool_call_id: Optional[str] = None
+    name: Optional[str] = None
 
 
 @dataclass
@@ -39,6 +42,7 @@ class ChatResponse:
     content: str
     stats: ChatStats
     reasoning_content: str = ""
+    tool_calls: Optional[list] = None
 
 
 class BaseLLMAdapter(ABC):

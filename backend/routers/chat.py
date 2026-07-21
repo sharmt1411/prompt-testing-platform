@@ -75,7 +75,7 @@ async def chat_send(data: ChatSendRequest, db: aiosqlite.Connection = Depends(ge
     发送消息并获取流式响应（SSE）
     """
     adapter = await get_llm_adapter(data.model_id, db, data.temperature, data.top_p, data.thinking)
-    messages = [ChatMessage(role=m.role, content=m.content, reasoning_content=m.reasoning_content) for m in data.messages]
+    messages = [ChatMessage(role=m.role, content=m.content, reasoning_content=m.reasoning_content, tool_calls=m.tool_calls, tool_call_id=m.tool_call_id, name=m.name) for m in data.messages]
 
     async def event_stream():
         try:
@@ -87,6 +87,9 @@ async def chat_send(data: ChatSendRequest, db: aiosqlite.Connection = Depends(ge
                 elif chunk.startswith("[REASONING]"):
                     reasoning = chunk[11:]
                     yield f"data: {json.dumps({'reasoning_content': reasoning})}\n\n"
+                elif chunk.startswith("[TOOL_CALL_CHUNK]"):
+                    tool_calls_json = chunk[17:]
+                    yield f"event: tool_calls\ndata: {tool_calls_json}\n\n"
                 else:
                     # 发送内容 token
                     yield f"data: {json.dumps({'content': chunk})}\n\n"
@@ -109,7 +112,7 @@ async def chat_send(data: ChatSendRequest, db: aiosqlite.Connection = Depends(ge
 async def chat_regenerate(data: RegenerateRequest, db: aiosqlite.Connection = Depends(get_db)):
     """从指定节点重新生成（流式 SSE）"""
     adapter = await get_llm_adapter(data.model_id, db, data.temperature, data.top_p, data.thinking)
-    messages = [ChatMessage(role=m.role, content=m.content, reasoning_content=m.reasoning_content) for m in data.messages]
+    messages = [ChatMessage(role=m.role, content=m.content, reasoning_content=m.reasoning_content, tool_calls=m.tool_calls, tool_call_id=m.tool_call_id, name=m.name) for m in data.messages]
 
     async def event_stream():
         try:
@@ -120,6 +123,9 @@ async def chat_regenerate(data: RegenerateRequest, db: aiosqlite.Connection = De
                 elif chunk.startswith("[REASONING]"):
                     reasoning = chunk[11:]
                     yield f"data: {json.dumps({'reasoning_content': reasoning})}\n\n"
+                elif chunk.startswith("[TOOL_CALL_CHUNK]"):
+                    tool_calls_json = chunk[17:]
+                    yield f"event: tool_calls\ndata: {tool_calls_json}\n\n"
                 else:
                     yield f"data: {json.dumps({'content': chunk})}\n\n"
             yield "event: done\ndata: {}\n\n"
@@ -187,6 +193,9 @@ async def get_conversation(conv_id: str, db: aiosqlite.Connection = Depends(get_
                 role=m["role"],
                 content=m["content"],
                 reasoning_content=m["reasoning_content"] if "reasoning_content" in m.keys() else None,
+                tool_calls=json.loads(m["tool_calls"]) if "tool_calls" in m.keys() and m["tool_calls"] else None,
+                tool_call_id=m["tool_call_id"] if "tool_call_id" in m.keys() else None,
+                name=m["name"] if "name" in m.keys() else None,
                 order_index=m["order_index"],
                 stats=json.loads(m["stats"]) if m["stats"] else None,
                 created_at=m["created_at"],
@@ -213,11 +222,12 @@ async def save_conversation(data: ConversationCreate, db: aiosqlite.Connection =
     for i, msg in enumerate(data.messages):
         msg_id = str(uuid.uuid4())
         await db.execute(
-            "INSERT INTO messages (id, conversation_id, role, content, reasoning_content, order_index, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (msg_id, conv_id, msg.role, msg.content, msg.reasoning_content, i, now),
+            "INSERT INTO messages (id, conversation_id, role, content, reasoning_content, tool_calls, tool_call_id, name, order_index, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (msg_id, conv_id, msg.role, msg.content, msg.reasoning_content, json.dumps(msg.tool_calls) if msg.tool_calls else None, msg.tool_call_id, msg.name, i, now),
         )
         msg_responses.append(MessageResponse(
             id=msg_id, role=msg.role, content=msg.content, reasoning_content=msg.reasoning_content,
+            tool_calls=msg.tool_calls, tool_call_id=msg.tool_call_id, name=msg.name,
             order_index=i, created_at=now,
         ))
 
@@ -250,8 +260,8 @@ async def update_message(conv_id: str, msg_id: str, data: MessageUpdate, db: aio
 
     now = datetime.now(timezone.utc).isoformat()
     await db.execute(
-        "UPDATE messages SET content = ?, reasoning_content = ? WHERE id = ?",
-        (data.content, data.reasoning_content, msg_id),
+        "UPDATE messages SET content = ?, reasoning_content = ?, tool_calls = ?, tool_call_id = ?, name = ? WHERE id = ?",
+        (data.content, data.reasoning_content, json.dumps(data.tool_calls) if data.tool_calls else None, data.tool_call_id, data.name, msg_id),
     )
     await db.execute(
         "UPDATE conversations SET updated_at = ? WHERE id = ?",
@@ -264,6 +274,9 @@ async def update_message(conv_id: str, msg_id: str, data: MessageUpdate, db: aio
         role=msg["role"],
         content=data.content,
         reasoning_content=data.reasoning_content,
+        tool_calls=data.tool_calls,
+        tool_call_id=data.tool_call_id,
+        name=data.name,
         order_index=msg["order_index"],
         stats=json.loads(msg["stats"]) if msg["stats"] else None,
         created_at=msg["created_at"],

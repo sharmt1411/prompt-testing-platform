@@ -150,6 +150,19 @@ async def init_db():
         except Exception:
             pass
 
+        try:
+            await db.execute("ALTER TABLE messages ADD COLUMN tool_calls TEXT")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE messages ADD COLUMN tool_call_id TEXT")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE messages ADD COLUMN name TEXT")
+        except Exception:
+            pass
+
         # 思考参数兼容性字段迁移
         try:
             await db.execute("ALTER TABLE models ADD COLUMN thinking_default TEXT DEFAULT 'unknown'")

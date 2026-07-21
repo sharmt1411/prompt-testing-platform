@@ -9,6 +9,9 @@ class MessageData(BaseModel):
     role: str  # system / user / assistant
     content: str
     reasoning_content: Optional[str] = None
+    tool_calls: Optional[list] = None
+    tool_call_id: Optional[str] = None
+    name: Optional[str] = None
 
 
 class ChatSendRequest(BaseModel):
@@ -24,6 +27,9 @@ class ChatSendRequest(BaseModel):
 class MessageUpdate(BaseModel):
     content: str
     reasoning_content: Optional[str] = None
+    tool_calls: Optional[list] = None
+    tool_call_id: Optional[str] = None
+    name: Optional[str] = None
 
 
 class RegenerateRequest(BaseModel):
@@ -47,6 +53,9 @@ class MessageResponse(BaseModel):
     role: str
     content: str
     reasoning_content: Optional[str] = None
+    tool_calls: Optional[list] = None
+    tool_call_id: Optional[str] = None
+    name: Optional[str] = None
     order_index: int
     stats: Optional[dict] = None
     created_at: str

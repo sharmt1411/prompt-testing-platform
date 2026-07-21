@@ -217,6 +217,9 @@ export async function streamChatSSE(url, body, callbacks) {
             const errData = JSON.parse(eventData)
             onError?.(errData.error)
             return
+          } else if (eventType === 'tool_calls') {
+            const toolCallsData = JSON.parse(eventData)
+            callbacks.onToolCalls?.(toolCallsData)
           } else {
             // 默认 message 事件 → token
             const data = JSON.parse(eventData)
@@ -228,7 +231,7 @@ export async function streamChatSSE(url, body, callbacks) {
             }
           }
         } catch (e) {
-          // ignore parse errors
+          console.error("SSE Parsing or Callback Error:", e, "EventData:", eventData, "EventType:", eventType)
         }
       }
     }

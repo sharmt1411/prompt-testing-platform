@@ -163,13 +163,44 @@
                 </div>
               </div>
               <div v-else class="msg-content">
-                <div v-if="msg.reasoning_content" style="padding: 10px; background: var(--bg-tertiary); border-left: 3px solid var(--primary-color); color: var(--text-secondary); margin-bottom: 8px; font-size: 13px; white-space: pre-wrap;">{{ msg.reasoning_content }}<span class="typing-indicator" v-if="msg.isStreaming && !msg.content"><span></span><span></span><span></span></span></div>
-                <template v-if="msg.content || !msg.reasoning_content">
+                <div v-if="msg.reasoning_content" style="padding: 10px; background: var(--bg-tertiary); border-left: 3px solid var(--primary-color); color: var(--text-secondary); margin-bottom: 8px; font-size: 13px; white-space: pre-wrap;">{{ msg.reasoning_content }}<span class="typing-indicator" v-if="msg.isStreaming && !msg.content && (!msg.tool_calls || msg.tool_calls.length === 0)"><span></span><span></span><span></span></span></div>
+                
+                <template v-if="msg.role !== 'tool' && (msg.content || (!msg.reasoning_content && (!msg.tool_calls || msg.tool_calls.length === 0)))">
                   {{ msg.content }}
-                  <span class="typing-indicator" v-if="msg.isStreaming && (msg.content || !msg.reasoning_content)">
+                  <span class="typing-indicator" v-if="msg.isStreaming && (msg.content || (!msg.reasoning_content && !msg.tool_calls))">
                     <span></span><span></span><span></span>
                   </span>
                 </template>
+
+                <!-- 渲染工具调用 -->
+                <div v-if="msg.tool_calls && msg.tool_calls.length > 0" style="margin-top: 10px; display: flex; flex-direction: column; gap: 8px;">
+                  <div v-for="(tc, tcIdx) in msg.tool_calls" :key="tcIdx" style="background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 6px; overflow: hidden;">
+                    <div style="padding: 6px 12px; background: var(--bg-tertiary); border-bottom: 1px solid var(--border-color); font-size: 12px; font-weight: bold; color: var(--text-color); display: flex; justify-content: space-between; align-items: center;">
+                      <span>🛠️ 调用工具: {{ tc.function?.name || '未知函数' }}</span>
+                      <span style="font-size: 10px; color: var(--text-secondary);">ID: {{ tc.id }}</span>
+                    </div>
+                    <div style="padding: 10px; font-family: monospace; font-size: 12px; color: var(--text-secondary); white-space: pre-wrap;">
+                      {{ tc.function?.arguments || '' }}
+                    </div>
+                  </div>
+                  <div v-if="msg.isStreaming" class="typing-indicator" style="margin-top: 4px;"><span></span><span></span><span></span></div>
+                  <!-- 添加工具返回按钮 -->
+                  <div v-if="!msg.isStreaming && idx === getMessages(modelId).length - 1" style="display: flex; justify-content: flex-end; margin-top: 4px;">
+                    <button class="btn btn-sm btn-secondary" @click="addToolResponseTemplate(modelId, msg)">🔧 模拟工具返回</button>
+                  </div>
+                </div>
+
+                <!-- 渲染工具结果消息 -->
+                <div v-if="msg.role === 'tool'" style="font-family: monospace; font-size: 13px; color: var(--text-color); white-space: pre-wrap; background: var(--bg-tertiary); padding: 8px; border-radius: 4px;">
+                  <div style="font-size: 11px; color: var(--text-secondary); margin-bottom: 4px; display: flex; justify-content: space-between;">
+                    <span>目标工具: {{ msg.name || '未知' }}</span>
+                    <span>ID: {{ msg.tool_call_id || '未知' }}</span>
+                  </div>
+                  {{ msg.content }}
+                  <div v-if="!msg.isStreaming && idx === getMessages(modelId).length - 1" style="display: flex; justify-content: flex-end; margin-top: 8px;">
+                    <button class="btn btn-sm btn-primary" @click="continueGeneration(modelId)">🚀 继续生成</button>
+                  </div>
+                </div>
               </div>
 
               <!-- 统计信息 -->
@@ -473,7 +504,7 @@ function renderTemplate(text, varsObj) {
   return res;
 }
 
-const roleLabels = { system: 'SYSTEM', user: 'USER', assistant: 'ASSISTANT' }
+const roleLabels = { system: 'SYSTEM', user: 'USER', assistant: 'ASSISTANT', tool: 'TOOL' }
 
 // 每个模型的独立对话状态
 const chatStates = reactive({}) // { modelId: { messages: [], streaming: false, streamContent: '' } }
@@ -495,6 +526,21 @@ function ensureState(modelId) {
     }
   }
   return chatStates[modelId]
+}
+
+function addToolResponseTemplate(modelId, msg) {
+  const state = ensureState(modelId)
+  if (!msg.tool_calls || msg.tool_calls.length === 0) return
+  
+  for (const tc of msg.tool_calls) {
+    state.messages.push({
+      role: 'tool',
+      tool_call_id: tc.id,
+      name: tc.function?.name,
+      content: '{\n  "result": "success"\n}'
+    })
+  }
+  scrollToBottom(modelId)
 }
 
 function getMessages(modelId) { return ensureState(modelId).messages }
@@ -609,7 +655,7 @@ async function streamResponse(modelId, targetIndex = null) {
   
   if (targetIndex === null) {
     targetIndex = state.messages.length;
-    state.messages.push({ role: 'assistant', content: '', reasoning_content: '', isStreaming: true });
+    state.messages.push({ role: 'assistant', content: '', reasoning_content: '', tool_calls: [], isStreaming: true });
     contextMessages = state.messages.slice(0, targetIndex);
   } else {
     contextMessages = state.messages.slice(0, targetIndex);
@@ -620,7 +666,10 @@ async function streamResponse(modelId, targetIndex = null) {
   const messages = contextMessages.map(m => ({ 
     role: m.role, 
     content: renderTemplate(m.content, varsObj),
-    reasoning_content: m.reasoning_content || undefined
+    reasoning_content: m.reasoning_content || undefined,
+    tool_calls: m.tool_calls || undefined,
+    tool_call_id: m.tool_call_id || undefined,
+    name: m.name || undefined
   }))
 
   const configSource = useUnifiedConfig.value ? unifiedConfig : state.config;
@@ -640,6 +689,36 @@ async function streamResponse(modelId, targetIndex = null) {
     onReasoningToken(token) {
       if (state.messages[targetIndex]) {
         state.messages[targetIndex].reasoning_content = (state.messages[targetIndex].reasoning_content || '') + token
+        if (shouldScroll) scrollToBottom(modelId)
+      }
+    },
+    onToolCalls(toolCallsChunk) {
+      if (state.messages[targetIndex]) {
+        if (!state.messages[targetIndex].tool_calls) {
+          state.messages[targetIndex].tool_calls = [];
+        }
+        const currentToolCalls = state.messages[targetIndex].tool_calls;
+        
+        const normalizedChunks = Array.isArray(toolCallsChunk) ? toolCallsChunk : [toolCallsChunk];
+        for (const chunk of normalizedChunks) {
+          const index = chunk.index !== undefined ? chunk.index : 0;
+          if (!currentToolCalls[index]) {
+            const newChunk = { ...chunk };
+            newChunk.index = index;
+            currentToolCalls.splice(index, 1, newChunk);
+          } else {
+            if (chunk.id) currentToolCalls[index].id = chunk.id;
+            if (chunk.type) currentToolCalls[index].type = chunk.type;
+            if (chunk.function) {
+              if (!currentToolCalls[index].function) currentToolCalls[index].function = {};
+              if (chunk.function.name) currentToolCalls[index].function.name = chunk.function.name;
+              if (chunk.function.arguments) {
+                currentToolCalls[index].function.arguments = (currentToolCalls[index].function.arguments || '') + chunk.function.arguments;
+              }
+            }
+          }
+        }
+        
         if (shouldScroll) scrollToBottom(modelId)
       }
     },
@@ -717,12 +796,20 @@ async function regenerateFrom(modelId, index) {
   if (userIndex < 0 || state.messages[userIndex].role !== 'user') return;
   
   if (assistantIndex < state.messages.length && state.messages[assistantIndex].role === 'assistant') {
-    state.messages[assistantIndex] = { role: 'assistant', content: '', reasoning_content: '', isStreaming: true };
+    state.messages[assistantIndex] = { role: 'assistant', content: '', reasoning_content: '', tool_calls: [], isStreaming: true };
   } else {
-    state.messages.splice(assistantIndex, 0, { role: 'assistant', content: '', reasoning_content: '', isStreaming: true });
+    state.messages.splice(assistantIndex, 0, { role: 'assistant', content: '', reasoning_content: '', tool_calls: [], isStreaming: true });
   }
 
   await streamResponse(modelId, assistantIndex)
+}
+
+// 继续生成（当编辑完 Tool Response 后手动触发下一轮 Assistant 回复）
+async function continueGeneration(modelId) {
+  const state = ensureState(modelId)
+  if (state.messages.length > 0 && state.messages[state.messages.length - 1].role === 'tool') {
+    await streamResponse(modelId)
+  }
 }
 
 // 删除当前对话节点
@@ -788,14 +875,14 @@ async function confirmSaveHistory() {
       await api.saveConversation({
         name: convName,
         model_id: modelId,
-        messages: state.messages.map(m => ({ role: m.role, content: m.content })),
+        messages: state.messages.map(m => ({ role: m.role, content: m.content, reasoning_content: m.reasoning_content, tool_calls: m.tool_calls, tool_call_id: m.tool_call_id, name: m.name })),
       })
       
       if (saveHistoryForm.value.saveToDataset && saveHistoryForm.value.datasetId) {
         await api.createDatasetItem(saveHistoryForm.value.datasetId, {
           name: convName,
           description: "",
-          messages: state.messages.map(m => ({ role: m.role, content: m.content })),
+          messages: state.messages.map(m => ({ role: m.role, content: m.content, reasoning_content: m.reasoning_content, tool_calls: m.tool_calls, tool_call_id: m.tool_call_id, name: m.name })),
           expected_answer: "",
           variables: parseVariables() || {}
         })
@@ -836,7 +923,7 @@ async function confirmSaveToDataset() {
   let expected = ''
   
   // 提取纯文本内容，去掉 stats 等附加信息
-  msgs = msgs.map(m => ({ role: m.role, content: m.content }))
+  msgs = msgs.map(m => ({ role: m.role, content: m.content, reasoning_content: m.reasoning_content, tool_calls: m.tool_calls, tool_call_id: m.tool_call_id, name: m.name }))
 
   if (saveDatasetForm.value.useLastAsExpected && msgs[msgs.length - 1].role === 'assistant') {
     expected = msgs.pop().content

@@ -47,6 +47,12 @@ class OpenAIChatAdapter(BaseLLMAdapter):
             msg_dict = {"role": m.role, "content": m.content}
             if getattr(m, "reasoning_content", None):
                 msg_dict["reasoning_content"] = m.reasoning_content
+            if getattr(m, "tool_calls", None):
+                msg_dict["tool_calls"] = m.tool_calls
+            if getattr(m, "tool_call_id", None):
+                msg_dict["tool_call_id"] = m.tool_call_id
+            if getattr(m, "name", None):
+                msg_dict["name"] = m.name
             msgs_payload.append(msg_dict)
 
         body = {
@@ -104,6 +110,7 @@ class OpenAIChatAdapter(BaseLLMAdapter):
 
         content = data["choices"][0]["message"].get("content", "")
         reasoning_content = data["choices"][0]["message"].get("reasoning_content", "")
+        tool_calls = data["choices"][0]["message"].get("tool_calls", None)
         if content is None:
             content = ""
             
@@ -136,7 +143,7 @@ class OpenAIChatAdapter(BaseLLMAdapter):
         }
         llm_req_logger.info(json.dumps(res_log, ensure_ascii=False))
 
-        return ChatResponse(content=content, stats=stats, reasoning_content=reasoning_content)
+        return ChatResponse(content=content, stats=stats, reasoning_content=reasoning_content, tool_calls=tool_calls)
 
     async def chat_stream(self, messages: List[ChatMessage], tools: Optional[List[dict]] = None) -> AsyncGenerator[str, None]:
         """流式对话"""
@@ -190,6 +197,17 @@ class OpenAIChatAdapter(BaseLLMAdapter):
                     delta = choices[0].get("delta", {})
                     content = delta.get("content", "")
                     reasoning_content = delta.get("reasoning_content", "")
+                    tool_calls_chunk = delta.get("tool_calls")
+
+                    if tool_calls_chunk:
+                        chunk_log = {
+                            "type": "tool_calls_chunk",
+                            "timestamp": time.time(),
+                            "model": self.model_name,
+                            "tool_calls": tool_calls_chunk
+                        }
+                        llm_req_logger.info(json.dumps(chunk_log, ensure_ascii=False))
+                        yield f"[TOOL_CALL_CHUNK]{json.dumps(tool_calls_chunk)}"
 
                     if reasoning_content:
                         if first_token_time is None:
