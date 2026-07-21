@@ -49,7 +49,10 @@
               :class="msg.role"
               style="margin-bottom: 10px;"
             >
-              <div class="msg-role"><span>{{ msg.role.toUpperCase() }}</span></div>
+              <div class="msg-role" style="display: flex; justify-content: space-between; align-items: center;">
+                <span>{{ msg.role.toUpperCase() }}</span>
+                <button class="btn-icon btn-sm" @click="deleteMsg(msg.id)" title="删除该消息" style="color: var(--danger); font-size: 14px;">🗑️</button>
+              </div>
               <div class="msg-content">{{ msg.content }}</div>
               <div class="msg-stats" v-if="msg.stats">
                 <span class="stat-item">⏱️ {{ msg.stats.first_token_time }}s</span>
@@ -144,6 +147,23 @@ async function deleteConv(id) {
     await api.deleteConversation(id)
     conversations.value = conversations.value.filter(c => c.id !== id)
     showToast('已删除')
+  } catch (e) {
+    showToast(e.message, 'error')
+  }
+}
+
+async function deleteMsg(msgId) {
+  if (!confirm('确定删除此条消息？')) return
+  try {
+    await api.deleteMessage(viewingConv.value.id, msgId)
+    // 更新本地状态
+    viewingConv.value.messages = viewingConv.value.messages.filter(m => m.id !== msgId)
+    // 同步更新列表中的消息数量
+    const conv = conversations.value.find(c => c.id === viewingConv.value.id)
+    if (conv) {
+      conv.message_count -= 1
+    }
+    showToast('消息已删除')
   } catch (e) {
     showToast(e.message, 'error')
   }

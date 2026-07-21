@@ -79,7 +79,7 @@ async def chat_send(data: ChatSendRequest, db: aiosqlite.Connection = Depends(ge
 
     async def event_stream():
         try:
-            async for chunk in adapter.chat_stream(messages):
+            async for chunk in adapter.chat_stream(messages, tools=data.tools):
                 if chunk.startswith("[STATS]"):
                     # 发送统计信息事件
                     stats_json = chunk[7:]
@@ -113,7 +113,7 @@ async def chat_regenerate(data: RegenerateRequest, db: aiosqlite.Connection = De
 
     async def event_stream():
         try:
-            async for chunk in adapter.chat_stream(messages):
+            async for chunk in adapter.chat_stream(messages, tools=data.tools):
                 if chunk.startswith("[STATS]"):
                     stats_json = chunk[7:]
                     yield f"event: stats\ndata: {stats_json}\n\n"
@@ -268,3 +268,13 @@ async def update_message(conv_id: str, msg_id: str, data: MessageUpdate, db: aio
         stats=json.loads(msg["stats"]) if msg["stats"] else None,
         created_at=msg["created_at"],
     )
+
+
+@router.delete("/conversations/{conv_id}/messages/{msg_id}")
+async def delete_message(conv_id: str, msg_id: str, db: aiosqlite.Connection = Depends(get_db)):
+    """删除对话中的某条消息"""
+    await db.execute("DELETE FROM messages WHERE id = ? AND conversation_id = ?", (msg_id, conv_id))
+    now = datetime.now(timezone.utc).isoformat()
+    await db.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (now, conv_id))
+    await db.commit()
+    return {"message": "消息删除成功"}

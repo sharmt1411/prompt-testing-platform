@@ -651,6 +651,11 @@ html, body {
   color: var(--text-primary);
 }
 
+.chat-message.system .msg-content {
+  max-height: 120px;
+  overflow-y: auto;
+}
+
 .chat-message .msg-actions {
   position: absolute;
   top: 8px;

@@ -1,7 +1,7 @@
 /**
  * API 请求工具
  */
-const BASE_URL = 'http://127.0.0.1:8765/api'
+const BASE_URL = 'http://127.0.0.1:8766/api'
 
 export async function request(path, options = {}) {
   const url = `${BASE_URL}${path}`
@@ -45,6 +45,7 @@ export const api = {
   getConversation: (id) => request(`/conversations/${id}`),
   saveConversation: (data) => request('/conversations', { method: 'POST', body: data }),
   deleteConversation: (id) => request(`/conversations/${id}`, { method: 'DELETE' }),
+  deleteMessage: (convId, msgId) => request(`/conversations/${convId}/messages/${msgId}`, { method: 'DELETE' }),
   updateMessage: (convId, msgId, data) =>
     request(`/conversations/${convId}/messages/${msgId}`, { method: 'PUT', body: data }),
 

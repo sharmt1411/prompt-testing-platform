@@ -41,7 +41,7 @@ class OpenAIChatAdapter(BaseLLMAdapter):
             "Content-Type": "application/json",
         }
 
-    def _build_body(self, messages: List[ChatMessage], stream: bool = False) -> dict:
+    def _build_body(self, messages: List[ChatMessage], stream: bool = False, tools: Optional[List[dict]] = None) -> dict:
         msgs_payload = []
         for m in messages:
             msg_dict = {"role": m.role, "content": m.content}
@@ -72,12 +72,17 @@ class OpenAIChatAdapter(BaseLLMAdapter):
         if stream:
             body["stream_options"] = {"include_usage": True}
             
+        print(f"DEBUG _build_body: tools param is {tools}")
+        if tools:
+            body["tools"] = tools
+            print(f"DEBUG _build_body: added tools to body: {body['tools']}")
+            
         return body
 
-    async def chat(self, messages: List[ChatMessage]) -> ChatResponse:
+    async def chat(self, messages: List[ChatMessage], tools: Optional[List[dict]] = None) -> ChatResponse:
         """非流式对话"""
         url = f"{self.base_url}/chat/completions"
-        body = self._build_body(messages, stream=False)
+        body = self._build_body(messages, stream=False, tools=tools)
 
         req_log = {
             "type": "request",
@@ -133,10 +138,10 @@ class OpenAIChatAdapter(BaseLLMAdapter):
 
         return ChatResponse(content=content, stats=stats, reasoning_content=reasoning_content)
 
-    async def chat_stream(self, messages: List[ChatMessage]) -> AsyncGenerator[str, None]:
+    async def chat_stream(self, messages: List[ChatMessage], tools: Optional[List[dict]] = None) -> AsyncGenerator[str, None]:
         """流式对话"""
         url = f"{self.base_url}/chat/completions"
-        body = self._build_body(messages, stream=True)
+        body = self._build_body(messages, stream=True, tools=tools)
 
         req_log = {
             "type": "request",

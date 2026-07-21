@@ -18,6 +18,7 @@ class ChatSendRequest(BaseModel):
     temperature: Optional[float] = None
     top_p: Optional[float] = None
     thinking: Optional[bool] = None
+    tools: Optional[list] = None
 
 
 class MessageUpdate(BaseModel):
@@ -32,6 +33,7 @@ class RegenerateRequest(BaseModel):
     temperature: Optional[float] = None
     top_p: Optional[float] = None
     thinking: Optional[bool] = None
+    tools: Optional[list] = None
 
 
 class ConversationCreate(BaseModel):

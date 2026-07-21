@@ -10,7 +10,7 @@ DB_PATH = os.path.join(DATA_DIR, "prompt_test.db")
 
 # 服务器配置
 HOST = "127.0.0.1"
-PORT = 8765
+PORT = 8766
 
 # 加密密钥（首次运行自动生成，存储在 data 目录）
 ENCRYPTION_KEY_PATH = os.path.join(DATA_DIR, ".encryption_key")

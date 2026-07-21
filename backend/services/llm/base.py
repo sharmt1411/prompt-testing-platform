@@ -65,12 +65,12 @@ class BaseLLMAdapter(ABC):
         self.thinking_on_param = thinking_on_param
 
     @abstractmethod
-    async def chat(self, messages: List[ChatMessage]) -> ChatResponse:
+    async def chat(self, messages: List[ChatMessage], tools: Optional[List[Dict]] = None) -> ChatResponse:
         """非流式对话"""
         pass
 
     @abstractmethod
-    async def chat_stream(self, messages: List[ChatMessage]) -> AsyncGenerator[str, None]:
+    async def chat_stream(self, messages: List[ChatMessage], tools: Optional[List[Dict]] = None) -> AsyncGenerator[str, None]:
         """
         流式对话，yield 每个 token 片段。
         最后 yield 一个 JSON 格式的统计信息（以 [STATS] 前缀标记）。

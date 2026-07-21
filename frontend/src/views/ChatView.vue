@@ -10,7 +10,8 @@
         <button class="btn btn-sm" @click="useUnifiedConfig = !useUnifiedConfig" title="统一模型设置" :class="useUnifiedConfig ? 'btn-primary' : 'btn-secondary'">
           ⚙️ 统一设置
         </button>
-        <button class="btn btn-secondary btn-sm" @click="openLoadDatasetModal" title="从数据集载入已有上下文">📂 载入</button>
+        <button class="btn btn-secondary btn-sm" @click="openLoadDatasetModal" title="从数据集载入已有上下文">📂 数据集载入</button>
+        <button class="btn btn-secondary btn-sm" @click="openLoadTextModal" title="从文本/JSON载入临时对话">📄 文本载入</button>
         <button class="btn btn-secondary btn-sm" @click="clearAll" title="清空所有对话">🗑️ 清空</button>
         <button class="btn btn-primary btn-sm" @click="saveCurrentChat" title="保存为数据集">💾 保存</button>
       </div>
@@ -132,6 +133,7 @@
                     style="font-size: 12px; padding: 4px 8px;"
                     :disabled="msg.isStreaming"
                   >🔄 重新生成</button>
+                  <button class="btn btn-secondary btn-sm" @click="deleteTestMessage(modelId, idx)" title="删除" style="font-size: 12px; padding: 4px 8px; color: var(--danger);" :disabled="msg.isStreaming">🗑️ 删除</button>
                 </div>
               </div>
               <div
@@ -151,8 +153,9 @@
                 <textarea
                   class="form-textarea"
                   v-model="editingMsg.content"
-                  rows="3"
-                  style="min-height: 60px;"
+                  @input="autoResize"
+                  :ref="el => { if(el) setTimeout(() => autoResize(el), 50) }"
+                  style="max-height: 400px; overflow-y: auto; resize: none; field-sizing: content;"
                 ></textarea>
                 <div style="display: flex; gap: 6px; margin-top: 6px;">
                   <button class="btn btn-primary btn-sm" @click="saveEditMessage">保存</button>
@@ -194,7 +197,9 @@
             class="form-textarea"
             v-model="systemPrompt"
             placeholder="输入系统提示词..."
-            rows="3"
+            @input="autoResize"
+            :ref="el => { if(el) setTimeout(() => autoResize(el), 50) }"
+            style="max-height: 400px; overflow-y: auto; resize: none; field-sizing: content; min-height: 60px;"
           ></textarea>
         </div>
         <!-- Variables -->
@@ -207,8 +212,24 @@
             class="form-textarea"
             v-model="variablesStr"
             placeholder="输入 JSON 格式变量，例如: {&#34;name&#34;: &#34;世界&#34;}"
-            rows="3"
-            style="font-family: monospace;"
+            @input="autoResize"
+            :ref="el => { if(el) setTimeout(() => autoResize(el), 50) }"
+            style="font-family: monospace; max-height: 400px; overflow-y: auto; resize: none; field-sizing: content; min-height: 60px;"
+          ></textarea>
+        </div>
+        <!-- Tools -->
+        <div v-if="showTools" style="margin-bottom: 10px; width: 100%; max-width: 800px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+            <label class="form-label" style="margin: 0;">工具 (TOOLS) - JSON数组格式</label>
+            <button class="btn-icon btn-sm" @click="showTools = false" style="width: 20px; height: 20px; font-size: 10px;">✕</button>
+          </div>
+          <textarea
+            class="form-textarea"
+            v-model="toolsStr"
+            placeholder="输入 JSON 格式工具数组，例如: [{&#34;type&#34;: &#34;function&#34;, ...}]"
+            @input="autoResize"
+            :ref="el => { if(el) setTimeout(() => autoResize(el), 50) }"
+            style="font-family: monospace; max-height: 400px; overflow-y: auto; resize: none; field-sizing: content; min-height: 60px;"
           ></textarea>
         </div>
         <div class="chat-input-wrapper">
@@ -227,6 +248,13 @@
               title="设置 变量(Variables)"
               style="font-size: 14px;"
             >🔣</button>
+            <button
+              v-if="!showTools"
+              class="btn-icon"
+              @click="showTools = true"
+              title="设置 工具(Tools)"
+              style="font-size: 14px;"
+            >🛠️</button>
           </div>
           <textarea
             class="chat-input"
@@ -337,6 +365,27 @@
       </div>
     </div>
 
+    <!-- 从文本载入临时对话弹窗 -->
+    <div v-if="showLoadTextModal" class="modal-overlay">
+      <div class="modal" style="max-width: 600px;">
+        <h3 style="margin-top: 0;">从文本载入对话</h3>
+        <div class="form-group">
+          <label class="form-label">对话文本 (支持 JSON 或特定文本格式)</label>
+          <textarea
+            class="form-textarea"
+            v-model="loadTextContent"
+            placeholder="支持从 messages JSON 载入，或以下格式：\n--- 仅用户对话 ---\n...\n_end_\n\n或者\n--- 完整对话记录 ---\n机器人：...\n用户：..."
+            rows="10"
+            style="resize: vertical; font-family: monospace; min-height: 200px;"
+          ></textarea>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-secondary" @click="showLoadTextModal = false">取消</button>
+          <button class="btn btn-primary" @click="confirmLoadText">载入</button>
+        </div>
+      </div>
+    </div>
+
     <!-- 同步对话记录弹窗 -->
     <div v-if="showSyncHistoryModal" class="modal-overlay">
       <div class="modal">
@@ -378,6 +427,8 @@ const systemPrompt = ref('')
 const showSystemPrompt = ref(false)
 const showVariables = ref(false)
 const variablesStr = ref('')
+const showTools = ref(false)
+const toolsStr = ref('')
 
 const useUnifiedConfig = ref(false)
 const unifiedConfig = reactive({
@@ -394,6 +445,22 @@ function parseVariables() {
   } catch (e) {
     showToast('变量 JSON 格式错误', 'error')
     return null
+  }
+}
+
+function parseTools() {
+  const val = toolsStr.value.trim()
+  if (!val) return undefined
+  try {
+    const parsed = JSON.parse(val)
+    if (!Array.isArray(parsed)) {
+      showToast('Tools 必须是 JSON 数组格式', 'error')
+      return false
+    }
+    return parsed
+  } catch (e) {
+    showToast('Tools JSON 格式错误', 'error')
+    return false
   }
 }
 
@@ -535,6 +602,9 @@ async function streamResponse(modelId, targetIndex = null) {
   const varsObj = parseVariables()
   if (varsObj === null) return // JSON 格式错误，终止发送
   
+  const toolsArr = parseTools()
+  if (toolsArr === false) return // JSON 格式错误，终止发送
+  
   let contextMessages = state.messages;
   
   if (targetIndex === null) {
@@ -556,13 +626,16 @@ async function streamResponse(modelId, targetIndex = null) {
   const configSource = useUnifiedConfig.value ? unifiedConfig : state.config;
 
   const shouldScroll = targetIndex === state.messages.length - 1;
+  
+  const endpoint = targetIndex === state.messages.length - 1 ? '/api/chat/send' : '/api/chat/regenerate';
 
-  await streamChatSSE('/api/chat/send', { 
+  await streamChatSSE(endpoint, { 
     model_id: modelId, 
     messages,
     temperature: configSource.temperature,
     top_p: configSource.top_p,
-    thinking: configSource.thinking
+    thinking: configSource.thinking,
+    tools: toolsArr || undefined
   }, {
     onReasoningToken(token) {
       if (state.messages[targetIndex]) {
@@ -606,6 +679,13 @@ async function streamResponse(modelId, targetIndex = null) {
 // 编辑消息
 const editingMsg = ref(null)
 
+function autoResize(event) {
+  const el = event.target || event;
+  if (!el || !el.style) return;
+  el.style.height = 'auto';
+  el.style.height = el.scrollHeight + 'px';
+}
+
 function editMessage(modelId, index) {
   const msg = ensureState(modelId).messages[index]
   editingMsg.value = { modelId, index, content: msg.content, reasoning_content: msg.reasoning_content || '' }
@@ -643,6 +723,12 @@ async function regenerateFrom(modelId, index) {
   }
 
   await streamResponse(modelId, assistantIndex)
+}
+
+// 删除当前对话节点
+function deleteTestMessage(modelId, index) {
+  if (!confirm('确定删除此条消息？')) return
+  ensureState(modelId).messages.splice(index, 1)
 }
 
 // 清空对话
@@ -815,6 +901,83 @@ function confirmLoadDatasetItem() {
   }
   
   showLoadDatasetModal.value = false
+  showToast('载入成功！')
+}
+
+// ====== 从文本载入逻辑 ======
+const showLoadTextModal = ref(false)
+const loadTextContent = ref('')
+
+function openLoadTextModal() {
+  loadTextContent.value = ''
+  showLoadTextModal.value = true
+}
+
+function confirmLoadText() {
+  if (!loadTextContent.value.trim()) return showToast('请输入内容', 'error')
+  if (selectedModelIds.value.length === 0) return showToast('请先选择要测试的模型', 'error')
+
+  let parsedMessages = []
+  const text = loadTextContent.value.trim()
+  
+  // 首先尝试作为 JSON 解析
+  if (text.startsWith('[') && text.endsWith(']')) {
+    try {
+      parsedMessages = JSON.parse(text)
+    } catch(e) {
+      return showToast('JSON 解析失败', 'error')
+    }
+  } else {
+    // 按行解析文本
+    const lines = text.split('\n')
+    let currentSection = null
+    for (const line of lines) {
+      if (line.startsWith('--- 仅用户对话 ---')) {
+        currentSection = 'user_only'
+        continue
+      } else if (line.startsWith('--- 完整对话记录 ---')) {
+        currentSection = 'full_record'
+        parsedMessages = [] // 如果同时包含，优先采纳完整对话，清空前面的记录
+        continue
+      } else if (line.startsWith('_end_')) {
+        if (currentSection === 'user_only') currentSection = null
+        continue
+      }
+
+      if (currentSection === 'user_only' && line.trim()) {
+        parsedMessages.push({ role: 'user', content: line.trim() })
+      } else if (currentSection === 'full_record' && line.trim()) {
+        let content = line.trim()
+        const userMatch = content.match(/^用户\s*[：:]\s*(.*)/);
+        const botMatch = content.match(/^机器人\s*[：:]\s*(.*)/);
+        if (userMatch) {
+          parsedMessages.push({ role: 'user', content: userMatch[1].trim() })
+        } else if (botMatch) {
+          let botContent = botMatch[1].replace('/data/process_record/键盘音1.wav', '')
+          parsedMessages.push({ role: 'assistant', content: botContent.trim() })
+        } else if (parsedMessages.length > 0) {
+          parsedMessages[parsedMessages.length - 1].content += '\n' + content
+        }
+      }
+    }
+    if (parsedMessages.length === 0) {
+      return showToast('无法识别的内容格式', 'error')
+    }
+  }
+  
+  if (parsedMessages.length === 0) return showToast('未解析到任何消息', 'error')
+
+  // 如果没有系统提示词，并且当前输入框中存有提示词，则附加在开头
+  if (parsedMessages[0].role !== 'system' && systemPrompt.value && systemPrompt.value.trim()) {
+    parsedMessages.unshift({ role: 'system', content: systemPrompt.value.trim() })
+  }
+
+  for (const modelId of selectedModelIds.value) {
+    const state = ensureState(modelId)
+    state.messages = JSON.parse(JSON.stringify(parsedMessages))
+  }
+  
+  showLoadTextModal.value = false
   showToast('载入成功！')
 }
 
