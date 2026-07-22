@@ -429,6 +429,50 @@
       </div>
     </div>
 
+    <!-- 导入大模型配置确认弹窗 -->
+    <div v-if="showImportConfigModal" class="modal-overlay">
+      <div class="modal" style="max-width: 500px;">
+        <h3 style="margin-top: 0;">检测到请求参数，是否覆盖当前配置？</h3>
+        
+        <div style="margin-bottom: 16px; font-size: 13px; color: var(--text-secondary); background: var(--bg-tertiary); padding: 8px; border-radius: 4px;">
+          ✓ 对话记录 (messages) 将自动导入
+        </div>
+
+        <div class="form-group" style="display: flex; flex-direction: column; gap: 10px;">
+          <label v-if="importConfigData.system !== undefined" style="display: flex; align-items: flex-start; gap: 8px; cursor: pointer;">
+            <input type="checkbox" v-model="importConfigData.checks.system" style="margin-top: 2px;" />
+            <div style="overflow: hidden; flex: 1;">
+              <div>System Prompt</div>
+              <div style="font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ importConfigData.system }}</div>
+            </div>
+          </label>
+
+          <label v-if="importConfigData.tools !== undefined" style="display: flex; align-items: flex-start; gap: 8px; cursor: pointer;">
+            <input type="checkbox" v-model="importConfigData.checks.tools" style="margin-top: 2px;" />
+            <div>
+              <div>Tools</div>
+              <div style="font-size: 12px; color: var(--text-secondary);">检测到 {{ importConfigData.tools.length || 0 }} 个工具</div>
+            </div>
+          </label>
+
+          <label v-if="importConfigData.temperature !== undefined" style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+            <input type="checkbox" v-model="importConfigData.checks.temperature" />
+            <span>温度 (Temperature): {{ importConfigData.temperature }}</span>
+          </label>
+
+          <label v-if="importConfigData.top_p !== undefined" style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+            <input type="checkbox" v-model="importConfigData.checks.top_p" />
+            <span>Top-P: {{ importConfigData.top_p }}</span>
+          </label>
+        </div>
+
+        <div class="modal-actions" style="margin-top: 20px;">
+          <button class="btn btn-secondary" @click="showImportConfigModal = false">取消</button>
+          <button class="btn btn-primary" @click="applyImportConfig">确认覆盖</button>
+        </div>
+      </div>
+    </div>
+
     <!-- 同步对话记录弹窗 -->
     <div v-if="showSyncHistoryModal" class="modal-overlay">
       <div class="modal">
@@ -1028,18 +1072,182 @@ function confirmLoadDatasetItem() {
 // ====== 从文本载入逻辑 ======
 const showLoadTextModal = ref(false)
 const loadTextContent = ref('')
+const showImportConfigModal = ref(false)
+const importConfigData = ref({ checks: {} })
 
 function openLoadTextModal() {
   loadTextContent.value = ''
   showLoadTextModal.value = true
 }
 
+function extractLLMPayload(text) {
+  let start = text.indexOf('{');
+  while (start !== -1) {
+    let braceCount = 0;
+    let end = -1;
+    let inString = false;
+    let stringChar = null;
+    let escape = false;
+
+    for (let i = start; i < text.length; i++) {
+      const char = text[i];
+      if (escape) {
+        escape = false;
+        continue;
+      }
+      if (char === '\\') {
+        escape = true;
+        continue;
+      }
+      if (char === '"' || char === "'") {
+        if (!inString) {
+          inString = true;
+          stringChar = char;
+        } else if (stringChar === char) {
+          inString = false;
+        }
+      }
+      
+      if (!inString) {
+        if (char === '{') braceCount++;
+        else if (char === '}') braceCount--;
+        
+        if (braceCount === 0) {
+          end = i;
+          break;
+        }
+      }
+    }
+    
+    if (end !== -1) {
+      const candidate = text.substring(start, end + 1);
+      try {
+        const fn = new Function("True", "False", "None", "return " + candidate);
+        const obj = fn(true, false, null);
+        if (obj && obj.messages && Array.isArray(obj.messages)) {
+          return obj;
+        }
+      } catch (e) {
+        // ignore and try next '{'
+      }
+    }
+    start = text.indexOf('{', start + 1);
+  }
+  return null;
+}
+
+function applyImportMessages(messagesToLoad, sysPrompt) {
+  let finalMessages = JSON.parse(JSON.stringify(messagesToLoad))
+  // 如果没有带入新的 system 并且当前有 system prompt
+  if (finalMessages.length > 0 && finalMessages[0].role !== 'system') {
+    const currentSys = sysPrompt !== undefined ? sysPrompt : systemPrompt.value;
+    if (currentSys && currentSys.trim()) {
+      finalMessages.unshift({ role: 'system', content: currentSys.trim() })
+    }
+  }
+
+  for (const modelId of selectedModelIds.value) {
+    const state = ensureState(modelId)
+    state.messages = JSON.parse(JSON.stringify(finalMessages))
+  }
+}
+
+function applyImportConfig() {
+  const data = importConfigData.value
+  
+  if (data.checks.system && data.system !== undefined) {
+    systemPrompt.value = data.system
+    activePanel.value = 'system'
+  }
+  
+  if (data.checks.tools && data.tools !== undefined) {
+    toolsStr.value = JSON.stringify(data.tools, null, 2)
+    activePanel.value = 'tools'
+  }
+  
+  if (data.checks.temperature && data.temperature !== undefined) {
+    if (useUnifiedConfig.value) {
+      unifiedConfig.temperature = data.temperature
+    } else {
+      for (const modelId of selectedModelIds.value) {
+        ensureState(modelId).config.temperature = data.temperature
+      }
+    }
+  }
+  
+  if (data.checks.top_p && data.top_p !== undefined) {
+    if (useUnifiedConfig.value) {
+      unifiedConfig.top_p = data.top_p
+    } else {
+      for (const modelId of selectedModelIds.value) {
+        ensureState(modelId).config.top_p = data.top_p
+      }
+    }
+  }
+  
+  const sysToUse = data.checks.system ? data.system : systemPrompt.value;
+  applyImportMessages(data.messages, sysToUse)
+  
+  showImportConfigModal.value = false
+  showToast('覆盖并载入成功！')
+}
+
 function confirmLoadText() {
   if (!loadTextContent.value.trim()) return showToast('请输入内容', 'error')
   if (selectedModelIds.value.length === 0) return showToast('请先选择要测试的模型', 'error')
 
-  let parsedMessages = []
   const text = loadTextContent.value.trim()
+
+  // 尝试提取大模型 payload
+  const payload = extractLLMPayload(text)
+  if (payload) {
+    const data = { checks: {}, messages: [] }
+    let hasExtraConfig = false;
+    
+    let sysPrompt = undefined
+    const sysIndex = payload.messages.findIndex(m => m.role === 'system')
+    if (sysIndex !== -1) {
+      sysPrompt = payload.messages[sysIndex].content
+      payload.messages.splice(sysIndex, 1)
+      data.system = sysPrompt
+      data.checks.system = !systemPrompt.value.trim()
+      hasExtraConfig = true;
+    }
+    
+    data.messages = payload.messages;
+    
+    if (payload.tools !== undefined) {
+      data.tools = payload.tools;
+      data.checks.tools = !toolsStr.value.trim();
+      hasExtraConfig = true;
+    }
+    
+    if (payload.temperature !== undefined) {
+      data.temperature = payload.temperature;
+      data.checks.temperature = true;
+      hasExtraConfig = true;
+    }
+    
+    if (payload.top_p !== undefined) {
+      data.top_p = payload.top_p;
+      data.checks.top_p = true;
+      hasExtraConfig = true;
+    }
+    
+    if (hasExtraConfig) {
+      importConfigData.value = data
+      showImportConfigModal.value = true
+      showLoadTextModal.value = false
+      return
+    } else {
+      applyImportMessages(data.messages, systemPrompt.value)
+      showLoadTextModal.value = false
+      showToast('载入成功！')
+      return
+    }
+  }
+
+  let parsedMessages = []
   
   // 首先尝试作为 JSON 解析
   if (text.startsWith('[') && text.endsWith(']')) {
@@ -1088,15 +1296,7 @@ function confirmLoadText() {
   
   if (parsedMessages.length === 0) return showToast('未解析到任何消息', 'error')
 
-  // 如果没有系统提示词，并且当前输入框中存有提示词，则附加在开头
-  if (parsedMessages[0].role !== 'system' && systemPrompt.value && systemPrompt.value.trim()) {
-    parsedMessages.unshift({ role: 'system', content: systemPrompt.value.trim() })
-  }
-
-  for (const modelId of selectedModelIds.value) {
-    const state = ensureState(modelId)
-    state.messages = JSON.parse(JSON.stringify(parsedMessages))
-  }
+  applyImportMessages(parsedMessages, systemPrompt.value)
   
   showLoadTextModal.value = false
   showToast('载入成功！')
