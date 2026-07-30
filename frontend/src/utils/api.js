@@ -1,7 +1,8 @@
 /**
  * API 请求工具
  */
-const BASE_URL = 'http://127.0.0.1:8766/api'
+// 动态获取当前访问的域名或 IP，假设后端始终运行在 8766 端口
+const BASE_URL = `http://${window.location.hostname}:8766/api`
 
 function getAuthHeader() {
   const token = localStorage.getItem('token')
