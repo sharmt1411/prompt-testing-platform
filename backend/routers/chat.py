@@ -20,6 +20,8 @@ from backend.models.conversation import (
 from backend.utils.crypto import decrypt_key
 from backend.services.llm.base import ChatMessage
 from backend.services.llm.openai_chat import OpenAIChatAdapter
+from backend.services.llm.gemini import GeminiAdapter
+from backend.services.llm.anthropic import AnthropicAdapter
 
 router = APIRouter(prefix="/api", tags=["Chat"])
 
@@ -63,10 +65,10 @@ async def get_llm_adapter(
     # 后续阶段支持更多格式
     # elif api_format == "openai_response":
     #     return OpenAIResponseAdapter(**adapter_kwargs)
-    # elif api_format == "gemini":
-    #     return GeminiAdapter(**adapter_kwargs)
-    # elif api_format == "anthropic":
-    #     return AnthropicAdapter(**adapter_kwargs)
+    elif api_format == "gemini":
+        return GeminiAdapter(**adapter_kwargs)
+    elif api_format == "anthropic":
+        return AnthropicAdapter(**adapter_kwargs)
     else:
         raise HTTPException(status_code=400, detail=f"暂不支持的 API 格式: {api_format}")
 
