@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 import aiosqlite
 
 from backend.database import get_db
+from backend.utils.auth import get_current_user
 from backend.models.dataset import (
     DatasetCreate,
     DatasetUpdate,
@@ -21,9 +22,9 @@ def get_utc_now():
     return datetime.now(timezone.utc).isoformat()
 
 @router.get("", response_model=list[DatasetResponse])
-async def list_datasets(db: aiosqlite.Connection = Depends(get_db)):
+async def list_datasets(db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """获取所有数据集"""
-    cursor = await db.execute("SELECT * FROM datasets ORDER BY created_at DESC")
+    cursor = await db.execute("SELECT * FROM datasets WHERE user_id = ? ORDER BY created_at DESC", (current_user["id"],))
     datasets = await cursor.fetchall()
     
     res = []
@@ -43,14 +44,14 @@ async def list_datasets(db: aiosqlite.Connection = Depends(get_db)):
     return res
 
 @router.post("", response_model=DatasetResponse)
-async def create_dataset(data: DatasetCreate, db: aiosqlite.Connection = Depends(get_db)):
+async def create_dataset(data: DatasetCreate, db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """创建数据集"""
     dataset_id = str(uuid.uuid4())
     now = get_utc_now()
     
     await db.execute(
-        "INSERT INTO datasets (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-        (dataset_id, data.name, data.description, now, now)
+        "INSERT INTO datasets (id, user_id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+        (dataset_id, current_user["id"], data.name, data.description, now, now)
     )
     
     # 插入初始 items
@@ -77,12 +78,12 @@ async def create_dataset(data: DatasetCreate, db: aiosqlite.Connection = Depends
     }
 
 @router.get("/{dataset_id}", response_model=DatasetDetailResponse)
-async def get_dataset(dataset_id: str, db: aiosqlite.Connection = Depends(get_db)):
+async def get_dataset(dataset_id: str, db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """获取单个数据集及其所有条目"""
-    cursor = await db.execute("SELECT * FROM datasets WHERE id = ?", (dataset_id,))
+    cursor = await db.execute("SELECT * FROM datasets WHERE id = ? AND user_id = ?", (dataset_id, current_user["id"]))
     dataset = await cursor.fetchone()
     if not dataset:
-        raise HTTPException(status_code=404, detail="数据集不存在")
+        raise HTTPException(status_code=404, detail="数据集不存在或无权限")
         
     cursor = await db.execute("SELECT * FROM dataset_items WHERE dataset_id = ? ORDER BY order_index ASC, created_at ASC", (dataset_id,))
     rows = await cursor.fetchall()
@@ -113,12 +114,12 @@ async def get_dataset(dataset_id: str, db: aiosqlite.Connection = Depends(get_db
     }
 
 @router.put("/{dataset_id}", response_model=DatasetResponse)
-async def update_dataset(dataset_id: str, data: DatasetUpdate, db: aiosqlite.Connection = Depends(get_db)):
+async def update_dataset(dataset_id: str, data: DatasetUpdate, db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """更新数据集基础信息"""
-    cursor = await db.execute("SELECT * FROM datasets WHERE id = ?", (dataset_id,))
+    cursor = await db.execute("SELECT * FROM datasets WHERE id = ? AND user_id = ?", (dataset_id, current_user["id"]))
     dataset = await cursor.fetchone()
     if not dataset:
-        raise HTTPException(status_code=404, detail="数据集不存在")
+        raise HTTPException(status_code=404, detail="数据集不存在或无权限")
         
     updates = []
     params = []
@@ -154,18 +155,18 @@ async def update_dataset(dataset_id: str, data: DatasetUpdate, db: aiosqlite.Con
     }
 
 @router.delete("/{dataset_id}")
-async def delete_dataset(dataset_id: str, db: aiosqlite.Connection = Depends(get_db)):
+async def delete_dataset(dataset_id: str, db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """删除数据集"""
-    await db.execute("DELETE FROM datasets WHERE id = ?", (dataset_id,))
+    await db.execute("DELETE FROM datasets WHERE id = ? AND user_id = ?", (dataset_id, current_user["id"]))
     await db.commit()
     return {"status": "ok"}
 
 @router.post("/{dataset_id}/items", response_model=DatasetItemResponse)
-async def create_dataset_item(dataset_id: str, data: DatasetItemCreate, db: aiosqlite.Connection = Depends(get_db)):
+async def create_dataset_item(dataset_id: str, data: DatasetItemCreate, db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """新增数据集条目"""
-    cursor = await db.execute("SELECT * FROM datasets WHERE id = ?", (dataset_id,))
+    cursor = await db.execute("SELECT * FROM datasets WHERE id = ? AND user_id = ?", (dataset_id, current_user["id"]))
     if not await cursor.fetchone():
-        raise HTTPException(status_code=404, detail="数据集不存在")
+        raise HTTPException(status_code=404, detail="数据集不存在或无权限")
         
     item_id = str(uuid.uuid4())
     now = get_utc_now()
@@ -204,8 +205,12 @@ async def create_dataset_item(dataset_id: str, data: DatasetItemCreate, db: aios
     }
 
 @router.put("/{dataset_id}/items/{item_id}", response_model=DatasetItemResponse)
-async def update_dataset_item(dataset_id: str, item_id: str, data: DatasetItemUpdate, db: aiosqlite.Connection = Depends(get_db)):
+async def update_dataset_item(dataset_id: str, item_id: str, data: DatasetItemUpdate, db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """更新数据集条目"""
+    c = await db.execute("SELECT id FROM datasets WHERE id = ? AND user_id = ?", (dataset_id, current_user["id"]))
+    if not await c.fetchone():
+        raise HTTPException(status_code=403, detail="无权限操作此数据集")
+
     cursor = await db.execute("SELECT * FROM dataset_items WHERE id = ? AND dataset_id = ?", (item_id, dataset_id))
     item = await cursor.fetchone()
     if not item:
@@ -261,8 +266,12 @@ async def update_dataset_item(dataset_id: str, item_id: str, data: DatasetItemUp
     }
 
 @router.delete("/{dataset_id}/items/{item_id}")
-async def delete_dataset_item(dataset_id: str, item_id: str, db: aiosqlite.Connection = Depends(get_db)):
+async def delete_dataset_item(dataset_id: str, item_id: str, db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """删除数据集条目"""
+    c = await db.execute("SELECT id FROM datasets WHERE id = ? AND user_id = ?", (dataset_id, current_user["id"]))
+    if not await c.fetchone():
+        raise HTTPException(status_code=403, detail="无权限操作此数据集")
+
     await db.execute("DELETE FROM dataset_items WHERE id = ? AND dataset_id = ?", (item_id, dataset_id))
     await db.execute("UPDATE datasets SET updated_at = ? WHERE id = ?", (get_utc_now(), dataset_id))
     await db.commit()

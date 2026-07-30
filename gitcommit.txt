@@ -1,7 +1,0 @@
-feat: 文本载入支持从日志提取大模型请求体并智能覆盖配置
-
-[前端 UI 与逻辑更新]
-- feat(ChatView): 新增 `extractLLMPayload`，支持从附带多余日志的纯文本（如 Python 单引号字典）中安全提取出大模型请求对象。
-- feat(ChatView): 在文本载入时支持自动解析 `temperature`, `top_p`, `tools`, `system` 参数，并在覆盖当前配置前弹出复选框确认。
-- ui(ChatView): 智能判断当前页面是否存在已设置的 `system` 和 `tools` 从而决定是否默认勾选，实现按需导入。
-- build: 更新前端 dist 构建目录。

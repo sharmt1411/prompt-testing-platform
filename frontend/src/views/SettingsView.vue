@@ -23,7 +23,7 @@
             </thead>
             <tbody>
               <tr v-for="key in keys" :key="key.id">
-                <td>{{ key.name }}</td>
+                <td>{{ key.name }} <span v-if="key.is_shared" class="badge badge-success" style="font-size: 10px; margin-left: 4px;">共享</span></td>
                 <td><span class="badge badge-primary">{{ key.provider }}</span></td>
                 <td style="font-family: monospace; font-size: 12px;">{{ key.masked_key }}</td>
                 <td style="font-size: 12px; color: var(--text-muted);">{{ key.base_url || '-' }}</td>
@@ -67,7 +67,7 @@
             </thead>
             <tbody>
               <tr v-for="model in models" :key="model.id">
-                <td style="font-weight: 500;">{{ model.name }}</td>
+                <td style="font-weight: 500;">{{ model.name }} <span v-if="model.is_shared" class="badge badge-success" style="font-size: 10px; margin-left: 4px;">共享</span></td>
                 <td><span class="badge badge-primary">{{ model.model_name }}</span></td>
                 <td>{{ formatMap[model.api_format] || model.api_format }}</td>
                 <td>{{ model.temperature }}</td>
@@ -153,6 +153,12 @@
             <label class="form-label">Base URL（可选）</label>
             <input class="form-input" v-model="keyForm.base_url" placeholder="https://api.openai.com/v1" />
           </div>
+          <div class="form-group" v-if="isAdmin">
+            <label class="form-label" style="display: flex; align-items: center; gap: 8px;">
+              <input type="checkbox" v-model="keyForm.is_shared" />
+              <span>全局共享 (所有用户均可使用该 API Key)</span>
+            </label>
+          </div>
         </div>
         <div class="modal-footer">
           <button class="btn btn-secondary" @click="closeKeyModal">取消</button>
@@ -203,6 +209,12 @@
           <div class="form-group" style="display: flex; align-items: center; justify-content: space-between;">
             <label class="form-label" style="margin-bottom: 0;">思考模式</label>
             <div class="toggle" :class="{ active: modelForm.thinking }" @click="modelForm.thinking = !modelForm.thinking"></div>
+          </div>
+          <div class="form-group" v-if="isAdmin">
+            <label class="form-label" style="display: flex; align-items: center; gap: 8px;">
+              <input type="checkbox" v-model="modelForm.is_shared" />
+              <span>全局共享 (所有用户均可使用该模型)</span>
+            </label>
           </div>
 
           <!-- 思考参数兼容性检测区 -->
@@ -283,8 +295,20 @@
 <script setup>
 import { ref, reactive, computed, onMounted, inject } from 'vue'
 import { api } from '../utils/api.js'
+import { jwtDecode } from 'jwt-decode'
 
 const showToast = inject('showToast')
+
+const isAdmin = computed(() => {
+  const token = localStorage.getItem('token')
+  if (!token) return false
+  try {
+    const decoded = jwtDecode(token)
+    return decoded.role === 'admin'
+  } catch (e) {
+    return false
+  }
+})
 
 const keys = ref([])
 const models = ref([])
@@ -300,17 +324,17 @@ const formatMap = {
 // API Key Modal
 const showKeyModal = ref(false)
 const editingKey = ref(null)
-const keyForm = reactive({ name: '', provider: 'openai', key: '', base_url: '' })
+const keyForm = reactive({ name: '', provider: 'openai', key: '', base_url: '', is_shared: false })
 
 function closeKeyModal() {
   showKeyModal.value = false
   editingKey.value = null
-  Object.assign(keyForm, { name: '', provider: 'openai', key: '', base_url: '' })
+  Object.assign(keyForm, { name: '', provider: 'openai', key: '', base_url: '', is_shared: false })
 }
 
 function editKey(key) {
   editingKey.value = key
-  Object.assign(keyForm, { name: key.name, provider: key.provider, key: '', base_url: key.base_url || '' })
+  Object.assign(keyForm, { name: key.name, provider: key.provider, key: '', base_url: key.base_url || '', is_shared: !!key.is_shared })
   showKeyModal.value = true
 }
 
@@ -351,7 +375,7 @@ const editingModel = ref(null)
 const modelForm = reactive({
   name: '', api_key_id: '', api_format: 'openai_chat',
   model_name: '', temperature: 1.0, top_p: 1.0, thinking: false,
-  thinking_default: 'unknown', thinking_off_param: 'unknown', thinking_on_param: 'unknown',
+  thinking_default: 'unknown', thinking_off_param: 'unknown', thinking_on_param: 'unknown', is_shared: false
 })
 
 // 检测相关状态
@@ -378,7 +402,7 @@ function closeModelModal() {
   Object.assign(modelForm, {
     name: '', api_key_id: keys.value[0]?.id || '', api_format: 'openai_chat',
     model_name: '', temperature: 1.0, top_p: 1.0, thinking: false,
-    thinking_default: 'unknown', thinking_off_param: 'unknown', thinking_on_param: 'unknown',
+    thinking_default: 'unknown', thinking_off_param: 'unknown', thinking_on_param: 'unknown', is_shared: false
   })
 }
 
@@ -398,6 +422,7 @@ function editModel(model) {
     thinking_default: model.thinking_default || 'unknown',
     thinking_off_param: model.thinking_off_param || 'unknown',
     thinking_on_param: model.thinking_on_param || 'unknown',
+    is_shared: !!model.is_shared
   })
   showModelModal.value = true
 }

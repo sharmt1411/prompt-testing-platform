@@ -8,6 +8,7 @@ from config import DB_PATH
 from backend.database import get_db
 from backend.models.evaluation import EvalTaskCreate, EvalTaskResponse, EvalTaskListItem, EvalResultItem
 from backend.services.evaluation import run_eval_task
+from backend.utils.auth import get_current_user
 
 router = APIRouter(prefix="/api/eval", tags=["Evaluation"])
 
@@ -18,31 +19,32 @@ def get_utc_now():
 async def start_eval_task(
     data: EvalTaskCreate, 
     background_tasks: BackgroundTasks,
-    db: aiosqlite.Connection = Depends(get_db)
+    db: aiosqlite.Connection = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
 ):
     """创建并启动一个后台评测任务"""
     task_id = str(uuid.uuid4())
     now = get_utc_now()
     
-    # 验证数据集是否存在
-    cursor = await db.execute("SELECT id FROM datasets WHERE id = ?", (data.dataset_id,))
+    # 验证数据集是否存在且有权限
+    cursor = await db.execute("SELECT id FROM datasets WHERE id = ? AND user_id = ?", (data.dataset_id, current_user["id"]))
     if not await cursor.fetchone():
-        raise HTTPException(status_code=400, detail="指定的数据集不存在")
+        raise HTTPException(status_code=400, detail="指定的数据集不存在或无权限")
         
-    # 验证模型是否存在
+    # 验证模型是否存在且有权限
     for model_id in data.model_ids:
-        cursor = await db.execute("SELECT id FROM models WHERE id = ?", (model_id,))
+        cursor = await db.execute("SELECT id FROM models WHERE id = ? AND (user_id = ? OR is_shared = 1)", (model_id, current_user["id"]))
         if not await cursor.fetchone():
-            raise HTTPException(status_code=400, detail=f"指定的模型 {model_id} 不存在")
+            raise HTTPException(status_code=400, detail=f"指定的模型 {model_id} 不存在或无权限")
             
     if data.match_type in ["llm", "hybrid"] and not data.llm_judge_model_id:
         raise HTTPException(status_code=400, detail="当前匹配模式需要提供 LLM 评委模型ID")
     
     await db.execute(
         """INSERT INTO eval_tasks 
-           (id, name, dataset_id, model_ids, eval_mode, match_type, threshold, llm_judge_model_id, temperature, top_p, thinking, status, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (task_id, data.name, data.dataset_id, json.dumps(data.model_ids), 
+           (id, user_id, name, dataset_id, model_ids, eval_mode, match_type, threshold, llm_judge_model_id, temperature, top_p, thinking, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (task_id, current_user["id"], data.name, data.dataset_id, json.dumps(data.model_ids), 
          data.eval_mode, data.match_type, data.threshold, data.llm_judge_model_id, 
          data.temperature, data.top_p, 1 if data.thinking else 0,
          "running", now, now)
@@ -71,9 +73,9 @@ async def start_eval_task(
     )
 
 @router.get("/tasks", response_model=list[EvalTaskListItem])
-async def list_eval_tasks(db: aiosqlite.Connection = Depends(get_db)):
+async def list_eval_tasks(db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """获取评测任务列表"""
-    cursor = await db.execute("SELECT * FROM eval_tasks ORDER BY created_at DESC")
+    cursor = await db.execute("SELECT * FROM eval_tasks WHERE user_id = ? ORDER BY created_at DESC", (current_user["id"],))
     rows = await cursor.fetchall()
     
     res = []
@@ -92,12 +94,12 @@ async def list_eval_tasks(db: aiosqlite.Connection = Depends(get_db)):
     return res
 
 @router.get("/tasks/{task_id}", response_model=EvalTaskResponse)
-async def get_eval_task(task_id: str, db: aiosqlite.Connection = Depends(get_db)):
+async def get_eval_task(task_id: str, db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """获取单个评测任务的详情（包含结果）"""
-    cursor = await db.execute("SELECT * FROM eval_tasks WHERE id = ?", (task_id,))
+    cursor = await db.execute("SELECT * FROM eval_tasks WHERE id = ? AND user_id = ?", (task_id, current_user["id"]))
     row = await cursor.fetchone()
     if not row:
-        raise HTTPException(status_code=404, detail="评测任务不存在")
+        raise HTTPException(status_code=404, detail="评测任务不存在或无权限")
         
     results_data = []
     if row["results"]:
@@ -121,8 +123,8 @@ async def get_eval_task(task_id: str, db: aiosqlite.Connection = Depends(get_db)
     )
 
 @router.delete("/tasks/{task_id}")
-async def delete_eval_task(task_id: str, db: aiosqlite.Connection = Depends(get_db)):
+async def delete_eval_task(task_id: str, db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """删除评测任务"""
-    await db.execute("DELETE FROM eval_tasks WHERE id = ?", (task_id,))
+    await db.execute("DELETE FROM eval_tasks WHERE id = ? AND user_id = ?", (task_id, current_user["id"]))
     await db.commit()
     return {"status": "ok"}

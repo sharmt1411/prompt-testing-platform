@@ -8,3 +8,5 @@ httpx
 cryptography
 python-multipart
 sse-starlette
+PyJWT
+bcrypt

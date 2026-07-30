@@ -26,10 +26,23 @@ async def init_db():
         await db.execute("PRAGMA journal_mode=WAL")
         await db.execute("PRAGMA foreign_keys=ON")
 
+        # 用户表
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY,
+                username TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'user',
+                created_at TEXT NOT NULL
+            )
+        """)
+
         # API Key 表
         await db.execute("""
             CREATE TABLE IF NOT EXISTS api_keys (
                 id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL DEFAULT '',
+                is_shared INTEGER DEFAULT 0,
                 name TEXT NOT NULL,
                 provider TEXT NOT NULL,
                 encrypted_key TEXT NOT NULL,
@@ -43,6 +56,8 @@ async def init_db():
         await db.execute("""
             CREATE TABLE IF NOT EXISTS models (
                 id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL DEFAULT '',
+                is_shared INTEGER DEFAULT 0,
                 name TEXT NOT NULL,
                 api_key_id TEXT NOT NULL,
                 api_format TEXT NOT NULL DEFAULT 'openai_chat',
@@ -63,6 +78,7 @@ async def init_db():
         await db.execute("""
             CREATE TABLE IF NOT EXISTS conversations (
                 id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL DEFAULT '',
                 name TEXT NOT NULL,
                 model_id TEXT,
                 created_at TEXT NOT NULL,
@@ -88,6 +104,7 @@ async def init_db():
         await db.execute("""
             CREATE TABLE IF NOT EXISTS datasets (
                 id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL DEFAULT '',
                 name TEXT NOT NULL,
                 description TEXT DEFAULT '',
                 created_at TEXT NOT NULL,
@@ -115,6 +132,7 @@ async def init_db():
         await db.execute("""
             CREATE TABLE IF NOT EXISTS eval_tasks (
                 id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL DEFAULT '',
                 name TEXT NOT NULL,
                 dataset_id TEXT NOT NULL,
                 model_ids TEXT NOT NULL,
@@ -205,6 +223,52 @@ async def init_db():
             await db.execute("ALTER TABLE dataset_items ADD COLUMN tools TEXT DEFAULT ''")
         except Exception:
             pass
+            
+        # 多用户与共享数据迁移
+        import bcrypt
+        import uuid
+        from datetime import datetime, timezone
+        
+        try:
+            await db.execute("ALTER TABLE api_keys ADD COLUMN user_id TEXT NOT NULL DEFAULT ''")
+            await db.execute("ALTER TABLE api_keys ADD COLUMN is_shared INTEGER DEFAULT 0")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE models ADD COLUMN user_id TEXT NOT NULL DEFAULT ''")
+            await db.execute("ALTER TABLE models ADD COLUMN is_shared INTEGER DEFAULT 0")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE conversations ADD COLUMN user_id TEXT NOT NULL DEFAULT ''")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE datasets ADD COLUMN user_id TEXT NOT NULL DEFAULT ''")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE eval_tasks ADD COLUMN user_id TEXT NOT NULL DEFAULT ''")
+        except Exception:
+            pass
+            
+        # 初始化管理员账户并迁移数据
+        async with db.execute("SELECT COUNT(*) FROM users") as cursor:
+            row = await cursor.fetchone()
+            if row[0] == 0:
+                admin_id = str(uuid.uuid4())
+                hashed_pw = bcrypt.hashpw("tangluyang".encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+                now_str = datetime.now(timezone.utc).isoformat()
+                await db.execute(
+                    "INSERT INTO users (id, username, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)",
+                    (admin_id, "tangluyang", hashed_pw, "admin", now_str)
+                )
+                
+                # 更新所有历史数据的 user_id 为管理员 ID
+                tables_to_migrate = ["api_keys", "models", "conversations", "datasets", "eval_tasks"]
+                for table in tables_to_migrate:
+                    await db.execute(f"UPDATE {table} SET user_id = ? WHERE user_id = '' OR user_id IS NULL", (admin_id,))
+
 
         # 全局设置表
         await db.execute("""

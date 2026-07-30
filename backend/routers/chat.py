@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 import aiosqlite
 
 from backend.database import get_db
+from backend.utils.auth import get_current_user
 from backend.models.conversation import (
     ChatSendRequest, RegenerateRequest, ConversationCreate,
     MessageUpdate, MessageResponse, ConversationResponse,
@@ -26,15 +27,16 @@ router = APIRouter(prefix="/api", tags=["Chat"])
 async def get_llm_adapter(
     model_id: str, 
     db: aiosqlite.Connection,
+    current_user_id: str,
     override_temp: float = None,
     override_top_p: float = None,
     override_thinking: bool = None
 ):
     """根据模型 ID 创建对应的 LLM 适配器"""
-    cursor = await db.execute("SELECT * FROM models WHERE id = ?", (model_id,))
+    cursor = await db.execute("SELECT * FROM models WHERE id = ? AND (user_id = ? OR is_shared = 1)", (model_id, current_user_id))
     model = await cursor.fetchone()
     if not model:
-        raise HTTPException(status_code=404, detail="模型配置不存在")
+        raise HTTPException(status_code=404, detail="模型配置不存在或无权限")
 
     cursor = await db.execute("SELECT * FROM api_keys WHERE id = ?", (model["api_key_id"],))
     api_key_row = await cursor.fetchone()
@@ -70,11 +72,11 @@ async def get_llm_adapter(
 
 
 @router.post("/chat/send")
-async def chat_send(data: ChatSendRequest, db: aiosqlite.Connection = Depends(get_db)):
+async def chat_send(data: ChatSendRequest, db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """
     发送消息并获取流式响应（SSE）
     """
-    adapter = await get_llm_adapter(data.model_id, db, data.temperature, data.top_p, data.thinking)
+    adapter = await get_llm_adapter(data.model_id, db, current_user["id"], data.temperature, data.top_p, data.thinking)
     messages = [ChatMessage(role=m.role, content=m.content, reasoning_content=m.reasoning_content, tool_calls=m.tool_calls, tool_call_id=m.tool_call_id, name=m.name) for m in data.messages]
 
     async def event_stream():
@@ -109,9 +111,9 @@ async def chat_send(data: ChatSendRequest, db: aiosqlite.Connection = Depends(ge
 
 
 @router.post("/chat/regenerate")
-async def chat_regenerate(data: RegenerateRequest, db: aiosqlite.Connection = Depends(get_db)):
+async def chat_regenerate(data: RegenerateRequest, db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """从指定节点重新生成（流式 SSE）"""
-    adapter = await get_llm_adapter(data.model_id, db, data.temperature, data.top_p, data.thinking)
+    adapter = await get_llm_adapter(data.model_id, db, current_user["id"], data.temperature, data.top_p, data.thinking)
     messages = [ChatMessage(role=m.role, content=m.content, reasoning_content=m.reasoning_content, tool_calls=m.tool_calls, tool_call_id=m.tool_call_id, name=m.name) for m in data.messages]
 
     async def event_stream():
@@ -146,15 +148,16 @@ async def chat_regenerate(data: RegenerateRequest, db: aiosqlite.Connection = De
 # ========== 对话历史管理 ==========
 
 @router.get("/conversations", response_model=list[ConversationListItem])
-async def list_conversations(db: aiosqlite.Connection = Depends(get_db)):
+async def list_conversations(db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """获取对话历史列表"""
     cursor = await db.execute("""
         SELECT c.*, COUNT(m.id) as message_count
         FROM conversations c
         LEFT JOIN messages m ON m.conversation_id = c.id
+        WHERE c.user_id = ?
         GROUP BY c.id
         ORDER BY c.updated_at DESC
-    """)
+    """, (current_user["id"],))
     rows = await cursor.fetchall()
     return [
         ConversationListItem(
@@ -170,12 +173,12 @@ async def list_conversations(db: aiosqlite.Connection = Depends(get_db)):
 
 
 @router.get("/conversations/{conv_id}", response_model=ConversationResponse)
-async def get_conversation(conv_id: str, db: aiosqlite.Connection = Depends(get_db)):
+async def get_conversation(conv_id: str, db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """获取单个对话详情"""
-    cursor = await db.execute("SELECT * FROM conversations WHERE id = ?", (conv_id,))
+    cursor = await db.execute("SELECT * FROM conversations WHERE id = ? AND user_id = ?", (conv_id, current_user["id"]))
     conv = await cursor.fetchone()
     if not conv:
-        raise HTTPException(status_code=404, detail="对话不存在")
+        raise HTTPException(status_code=404, detail="对话不存在或无权限")
 
     cursor = await db.execute(
         "SELECT * FROM messages WHERE conversation_id = ? ORDER BY order_index",
@@ -210,14 +213,14 @@ async def get_conversation(conv_id: str, db: aiosqlite.Connection = Depends(get_
 
 
 @router.post("/conversations", response_model=ConversationResponse)
-async def save_conversation(data: ConversationCreate, db: aiosqlite.Connection = Depends(get_db)):
+async def save_conversation(data: ConversationCreate, db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """保存对话"""
     conv_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc).isoformat()
 
     await db.execute(
-        "INSERT INTO conversations (id, name, model_id, system_prompt, tools, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (conv_id, data.name, data.model_id, data.system_prompt, data.tools, now, now),
+        "INSERT INTO conversations (id, user_id, name, model_id, system_prompt, tools, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (conv_id, current_user["id"], data.name, data.model_id, data.system_prompt, data.tools, now, now),
     )
 
     msg_responses = []
@@ -243,16 +246,21 @@ async def save_conversation(data: ConversationCreate, db: aiosqlite.Connection =
 
 
 @router.delete("/conversations/{conv_id}")
-async def delete_conversation(conv_id: str, db: aiosqlite.Connection = Depends(get_db)):
+async def delete_conversation(conv_id: str, db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """删除对话"""
-    await db.execute("DELETE FROM conversations WHERE id = ?", (conv_id,))
+    await db.execute("DELETE FROM conversations WHERE id = ? AND user_id = ?", (conv_id, current_user["id"]))
     await db.commit()
     return {"message": "删除成功"}
 
 
 @router.put("/conversations/{conv_id}/messages/{msg_id}", response_model=MessageResponse)
-async def update_message(conv_id: str, msg_id: str, data: MessageUpdate, db: aiosqlite.Connection = Depends(get_db)):
+async def update_message(conv_id: str, msg_id: str, data: MessageUpdate, db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """编辑消息内容"""
+    # 验证对话归属
+    c = await db.execute("SELECT id FROM conversations WHERE id = ? AND user_id = ?", (conv_id, current_user["id"]))
+    if not await c.fetchone():
+        raise HTTPException(status_code=403, detail="无权限操作此对话")
+
     cursor = await db.execute(
         "SELECT * FROM messages WHERE id = ? AND conversation_id = ?",
         (msg_id, conv_id),
@@ -287,8 +295,12 @@ async def update_message(conv_id: str, msg_id: str, data: MessageUpdate, db: aio
 
 
 @router.delete("/conversations/{conv_id}/messages/{msg_id}")
-async def delete_message(conv_id: str, msg_id: str, db: aiosqlite.Connection = Depends(get_db)):
+async def delete_message(conv_id: str, msg_id: str, db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """删除对话中的某条消息"""
+    c = await db.execute("SELECT id FROM conversations WHERE id = ? AND user_id = ?", (conv_id, current_user["id"]))
+    if not await c.fetchone():
+        raise HTTPException(status_code=403, detail="无权限操作此对话")
+
     await db.execute("DELETE FROM messages WHERE id = ? AND conversation_id = ?", (msg_id, conv_id))
     now = datetime.now(timezone.utc).isoformat()
     await db.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (now, conv_id))

@@ -9,6 +9,7 @@ import aiosqlite
 
 from backend.database import get_db
 from backend.utils.crypto import decrypt_key
+from backend.utils.auth import get_current_user
 
 router = APIRouter(prefix="/api/detect", tags=["Detect"])
 
@@ -67,7 +68,7 @@ async def _probe(
 
 
 @router.post("/thinking", response_model=DetectThinkingResponse)
-async def detect_thinking(data: DetectThinkingRequest, db: aiosqlite.Connection = Depends(get_db)):
+async def detect_thinking(data: DetectThinkingRequest, db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """
     自动检测模型对思考参数的支持情况。
     
@@ -79,10 +80,10 @@ async def detect_thinking(data: DetectThinkingRequest, db: aiosqlite.Connection 
     3. 如果默认 OFF：分别测试两种「开启」参数
     """
     # 获取 API Key
-    cursor = await db.execute("SELECT * FROM api_keys WHERE id = ?", (data.api_key_id,))
+    cursor = await db.execute("SELECT * FROM api_keys WHERE id = ? AND (user_id = ? OR is_shared = 1)", (data.api_key_id, current_user["id"]))
     key_row = await cursor.fetchone()
     if not key_row:
-        raise HTTPException(status_code=404, detail="API Key 不存在")
+        raise HTTPException(status_code=404, detail="API Key 不存在或无权限")
 
     api_key = decrypt_key(key_row["encrypted_key"])
     base_url = (key_row["base_url"] or "https://api.openai.com/v1").rstrip("/")

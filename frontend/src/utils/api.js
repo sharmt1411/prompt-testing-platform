@@ -3,11 +3,17 @@
  */
 const BASE_URL = 'http://127.0.0.1:8766/api'
 
+function getAuthHeader() {
+  const token = localStorage.getItem('token')
+  return token ? { 'Authorization': `Bearer ${token}` } : {}
+}
+
 export async function request(path, options = {}) {
   const url = `${BASE_URL}${path}`
   const config = {
     headers: {
       'Content-Type': 'application/json',
+      ...getAuthHeader(),
       ...options.headers,
     },
     ...options,
@@ -20,15 +26,36 @@ export async function request(path, options = {}) {
   const response = await fetch(url, config)
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ detail: '请求失败' }))
-    const detailMsg = typeof error.detail === 'object' ? JSON.stringify(error.detail) : error.detail;
-    throw new Error(detailMsg || `HTTP ${response.status}`)
+    let errorDetail = '请求失败'
+    try {
+      const errorJson = await response.json()
+      errorDetail = typeof errorJson.detail === 'object' ? JSON.stringify(errorJson.detail) : errorJson.detail
+    } catch (e) {
+      // ignore
+    }
+
+    if (response.status === 401) {
+      localStorage.removeItem('token')
+      // 延迟跳转，以便能看到 toast 或者 console
+      setTimeout(() => {
+        window.location.href = '/login'
+      }, 1500)
+      throw new Error(`认证失败 (401): ${errorDetail}`)
+    }
+    throw new Error(errorDetail || `HTTP ${response.status}`)
   }
 
   return response.json()
 }
 
 export const api = {
+  // Auth & Users
+  login: (data) => request('/auth/login', { method: 'POST', body: data }),
+  changePassword: (data) => request('/auth/password', { method: 'PUT', body: data }),
+  getUsers: () => request('/users'),
+  createUser: (data) => request('/users', { method: 'POST', body: data }),
+  deleteUser: (id) => request(`/users/${id}`, { method: 'DELETE' }),
+
   // API Keys
   getKeys: () => request('/keys'),
   createKey: (data) => request('/keys', { method: 'POST', body: data }),
@@ -89,11 +116,17 @@ export async function streamChat(url, body, callbacks) {
   try {
     const response = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
       body: JSON.stringify(body),
     })
 
     if (!response.ok) {
+      if (response.status === 401) {
+        localStorage.removeItem('token')
+        window.location.href = '/login'
+        onError?.('认证已过期，请重新登录')
+        return
+      }
       const error = await response.json().catch(() => ({ detail: '请求失败' }))
       onError?.(error.detail || `HTTP ${response.status}`)
       return
@@ -167,11 +200,17 @@ export async function streamChatSSE(url, body, callbacks) {
   try {
     const response = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
       body: JSON.stringify(body),
     })
 
     if (!response.ok) {
+      if (response.status === 401) {
+        localStorage.removeItem('token')
+        window.location.href = '/login'
+        onError?.('认证已过期，请重新登录')
+        return
+      }
       const error = await response.json().catch(() => ({ detail: '请求失败' }))
       onError?.(error.detail || `HTTP ${response.status}`)
       return

@@ -17,3 +17,8 @@ ENCRYPTION_KEY_PATH = os.path.join(DATA_DIR, ".encryption_key")
 
 # 前端静态文件路径
 FRONTEND_DIST_DIR = os.path.join(BASE_DIR, "frontend", "dist")
+
+# JWT 鉴权配置
+JWT_SECRET_KEY = os.environ.get("JWT_SECRET_KEY", "default-dev-secret-key-change-in-prod")
+JWT_ALGORITHM = "HS256"
+JWT_ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days

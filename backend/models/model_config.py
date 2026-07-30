@@ -16,7 +16,7 @@ class ModelConfigCreate(BaseModel):
     thinking_default: str = "unknown"    # unknown / on / off
     thinking_off_param: str = "unknown"  # unknown / none / thinking_object / enable_thinking_bool
     thinking_on_param: str = "unknown"   # unknown / none / thinking_object / enable_thinking_bool
-
+    is_shared: Optional[int] = 0
 
 class ModelConfigUpdate(BaseModel):
     name: Optional[str] = None
@@ -29,10 +29,12 @@ class ModelConfigUpdate(BaseModel):
     thinking_default: Optional[str] = None
     thinking_off_param: Optional[str] = None
     thinking_on_param: Optional[str] = None
-
+    is_shared: Optional[int] = None
 
 class ModelConfigResponse(BaseModel):
     id: str
+    user_id: str
+    is_shared: int
     name: str
     api_key_id: str
     api_format: str
