@@ -66,7 +66,7 @@ async def run_eval_task(task_id: str, db_path: str):
             judge_adapter = None
             if match_type in ["llm", "hybrid"] and llm_judge_model_id:
                 try:
-                    judge_adapter = await get_llm_adapter(llm_judge_model_id, db)
+                    judge_adapter = await get_llm_adapter(llm_judge_model_id, db, task["user_id"])
                 except Exception as e:
                     logger.error(f"获取评委模型失败: {e}")
                     await update_task_status(db, task_id, "failed")
@@ -128,6 +128,7 @@ async def run_eval_task(task_id: str, db_path: str):
                             adapter = await get_llm_adapter(
                                 model_id, 
                                 db, 
+                                task["user_id"],
                                 override_temp=temp_override, 
                                 override_top_p=topp_override, 
                                 override_thinking=thinking_override

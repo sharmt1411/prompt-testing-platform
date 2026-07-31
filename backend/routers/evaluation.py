@@ -37,8 +37,12 @@ async def start_eval_task(
         if not await cursor.fetchone():
             raise HTTPException(status_code=400, detail=f"指定的模型 {model_id} 不存在或无权限")
             
-    if data.match_type in ["llm", "hybrid"] and not data.llm_judge_model_id:
-        raise HTTPException(status_code=400, detail="当前匹配模式需要提供 LLM 评委模型ID")
+    if data.match_type in ["llm", "hybrid"]:
+        if not data.llm_judge_model_id:
+            raise HTTPException(status_code=400, detail="当前匹配模式需要提供 LLM 评委模型ID")
+        cursor = await db.execute("SELECT id FROM models WHERE id = ? AND (user_id = ? OR is_shared = 1)", (data.llm_judge_model_id, current_user["id"]))
+        if not await cursor.fetchone():
+            raise HTTPException(status_code=400, detail=f"指定的评委模型 {data.llm_judge_model_id} 不存在或无权限")
     
     await db.execute(
         """INSERT INTO eval_tasks 
