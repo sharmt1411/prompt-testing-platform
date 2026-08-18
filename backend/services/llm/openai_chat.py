@@ -73,6 +73,8 @@ class OpenAIChatAdapter(BaseLLMAdapter):
             body["thinking"] = {"type": state}
         elif param == "enable_thinking_bool":
             body["enable_thinking"] = self.thinking
+        elif param == "chat_template_kwargs":
+            body["chat_template_kwargs"] = {"enable_thinking": self.thinking}
         # param == "none" / "unknown" → 不发任何控制参数
             
         if stream:

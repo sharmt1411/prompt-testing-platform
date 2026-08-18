@@ -61,6 +61,7 @@
                 <th>Top-P</th>
                 <th>思考</th>
                 <th>默认状态</th>
+                <th>开启参数</th>
                 <th>关闭参数</th>
                 <th>操作</th>
               </tr>
@@ -80,6 +81,11 @@
                 <td>
                   <span :class="thinkingDefaultBadgeClass(model.thinking_default)" style="font-size: 11px;">
                     {{ thinkingDefaultLabel(model.thinking_default) }}
+                  </span>
+                </td>
+                <td>
+                  <span :class="thinkingParamBadgeClass(model.thinking_on_param, 'on', model.thinking_default)" style="font-size: 11px;">
+                    {{ thinkingParamLabel(model.thinking_on_param, 'on', model.thinking_default) }}
                   </span>
                 </td>
                 <td>
@@ -217,11 +223,12 @@
             </label>
           </div>
 
-          <!-- 思考参数兼容性检测区 -->
+          <!-- 思考参数配置与兼容性检测区 -->
           <div style="border: 1px solid var(--border-color); border-radius: 8px; padding: 14px; background: var(--bg-tertiary); margin-top: 4px;">
             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
-              <span style="font-size: 13px; font-weight: 600; color: var(--text-color);">🔬 思考参数兼容性</span>
+              <span style="font-size: 13px; font-weight: 600; color: var(--text-color);">🔬 思考参数配置与检测</span>
               <button
+                type="button"
                 class="btn btn-sm"
                 :class="canDetect ? 'btn-primary' : 'btn-secondary'"
                 :disabled="!canDetect || detecting"
@@ -230,56 +237,63 @@
               >
                 <span v-if="detecting">⟳ 检测中...</span>
                 <span v-else-if="detectDone">🔄 重新检测</span>
-                <span v-else>🔍 检测</span>
+                <span v-else>🔍 自动检测</span>
               </button>
             </div>
 
-            <!-- 费用提示 -->
-            <div v-if="canDetect && !detectDone && !detecting" style="font-size: 11px; color: var(--text-muted); margin-bottom: 8px;">
-              ⚠️ 检测将发送最多 3 次真实 API 请求，可能产生少量 Token 费用。
+            <!-- 提示说明 -->
+            <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 10px; line-height: 1.5;">
+              💡 可点击「自动检测」识别参数支持，也可在下方手动选择开启/关闭思考时下发的参数格式。
             </div>
 
             <!-- 检测步骤进度 -->
-            <div v-if="detecting || detectDone" style="font-size: 12px; display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px;">
+            <div v-if="detecting || detectDone" style="font-size: 12px; display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; padding: 8px 10px; background: var(--bg-primary); border-radius: 6px; border: 1px solid var(--border-color);">
               <div v-for="(step, i) in detectSteps" :key="i" style="display: flex; align-items: center; gap: 6px; color: var(--text-secondary);">
                 <span style="width: 14px; text-align: center;">
-                  <span v-if="step.status === 'done'">✓</span>
-                  <span v-else-if="step.status === 'running'">⟳</span>
-                  <span v-else-if="step.status === 'error'">✗</span>
+                  <span v-if="step.status === 'done'" style="color: var(--success);">✓</span>
+                  <span v-else-if="step.status === 'running'" style="color: var(--primary-light);">⟳</span>
+                  <span v-else-if="step.status === 'error'" style="color: var(--danger);">✗</span>
                   <span v-else style="opacity: 0.4;">○</span>
                 </span>
                 <span :style="step.status === 'error' ? 'color: var(--danger);' : ''">
                   {{ step.label }}
-                  <span v-if="step.detail" style="opacity: 0.7;">— {{ step.detail }}</span>
+                  <span v-if="step.detail" style="opacity: 0.75;">— {{ step.detail }}</span>
                 </span>
               </div>
             </div>
 
-            <!-- 检测结果 -->
-            <div v-if="detectDone" style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-              <div style="background: var(--bg-primary); border-radius: 6px; padding: 8px 12px;">
-                <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 2px;">默认思考状态</div>
-                <div style="font-size: 13px; font-weight: 600;" :style="thinkingDefaultColor(modelForm.thinking_default)">
-                  {{ thinkingDefaultLabel(modelForm.thinking_default) }}
-                </div>
+            <!-- 参数手动选择表单 -->
+            <div style="display: flex; flex-direction: column; gap: 10px;">
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label" style="font-size: 12px; margin-bottom: 4px;">默认思考状态</label>
+                <select class="form-select" v-model="modelForm.thinking_default" style="font-size: 13px;">
+                  <option value="unknown">未检测 / 未知 (unknown)</option>
+                  <option value="on">默认开启 (on)</option>
+                  <option value="off">默认关闭 (off)</option>
+                </select>
               </div>
-              <div style="background: var(--bg-primary); border-radius: 6px; padding: 8px 12px;">
-                <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 2px;">关闭思考的参数格式</div>
-                <div style="font-size: 13px; font-weight: 600;" :style="thinkingParamColor(modelForm.thinking_off_param, 'off', modelForm.thinking_default)">
-                  {{ thinkingParamLabel(modelForm.thinking_off_param, 'off', modelForm.thinking_default) }}
-                </div>
-              </div>
-              <div style="background: var(--bg-primary); border-radius: 6px; padding: 8px 12px; grid-column: 1 / -1;">
-                <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 2px;">开启思考的参数格式</div>
-                <div style="font-size: 13px; font-weight: 600;" :style="thinkingParamColor(modelForm.thinking_on_param, 'on', modelForm.thinking_default)">
-                  {{ thinkingParamLabel(modelForm.thinking_on_param, 'on', modelForm.thinking_default) }}
-                </div>
-              </div>
-            </div>
 
-            <!-- 未检测提示 -->
-            <div v-else-if="!detecting" style="font-size: 12px; color: var(--text-muted); text-align: center; padding: 8px 0;">
-              {{ canDetect ? '点击「检测」按钮自动探测该模型的参数兼容情况' : '填写关联 API Key 和模型名称后可进行检测' }}
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label" style="font-size: 12px; margin-bottom: 4px;">开启思考参数格式 (thinking_on_param)</label>
+                <select class="form-select" v-model="modelForm.thinking_on_param" style="font-size: 13px;">
+                  <option value="unknown">未配置 / 未检测 (不带控制参数)</option>
+                  <option value="none">无需参数 / 不支持 (不带控制参数)</option>
+                  <option value="thinking_object">thinking 对象格式 ({"thinking": {"type": "enabled"}})</option>
+                  <option value="enable_thinking_bool">enable_thinking 布尔 ({"enable_thinking": true})</option>
+                  <option value="chat_template_kwargs">chat_template_kwargs ({"chat_template_kwargs": {"enable_thinking": true}})</option>
+                </select>
+              </div>
+
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label" style="font-size: 12px; margin-bottom: 4px;">关闭思考参数格式 (thinking_off_param)</label>
+                <select class="form-select" v-model="modelForm.thinking_off_param" style="font-size: 13px;">
+                  <option value="unknown">未配置 / 未检测 (不带控制参数)</option>
+                  <option value="none">无需参数 / 不支持 (不带控制参数)</option>
+                  <option value="thinking_object">thinking 对象格式 ({"thinking": {"type": "disabled"}})</option>
+                  <option value="enable_thinking_bool">enable_thinking 布尔 ({"enable_thinking": false})</option>
+                  <option value="chat_template_kwargs">chat_template_kwargs ({"chat_template_kwargs": {"enable_thinking": false}})</option>
+                </select>
+              </div>
             </div>
           </div>
         </div>
@@ -378,14 +392,17 @@ const modelForm = reactive({
   thinking_default: 'unknown', thinking_off_param: 'unknown', thinking_on_param: 'unknown', is_shared: false
 })
 
+const createInitialSteps = (done = false) => [
+  { label: 'Step 1: 默认请求（无参数）', status: done ? 'done' : 'pending', detail: '' },
+  { label: 'Step 2: 测试 thinking 对象格式', status: done ? 'done' : 'pending', detail: '' },
+  { label: 'Step 3: 测试 enable_thinking 布尔格式', status: done ? 'done' : 'pending', detail: '' },
+  { label: 'Step 4: 测试 chat_template_kwargs 格式', status: done ? 'done' : 'pending', detail: '' },
+]
+
 // 检测相关状态
 const detecting = ref(false)
 const detectDone = ref(false)
-const detectSteps = ref([
-  { label: 'Step 1: 默认请求（无参数）', status: 'pending', detail: '' },
-  { label: 'Step 2: 测试思考开关参数', status: 'pending', detail: '' },
-  { label: 'Step 3: 备用参数格式', status: 'pending', detail: '' },
-])
+const detectSteps = ref(createInitialSteps())
 
 const canDetect = computed(() => !!modelForm.api_key_id && !!modelForm.model_name)
 
@@ -394,11 +411,7 @@ function closeModelModal() {
   editingModel.value = null
   detecting.value = false
   detectDone.value = false
-  detectSteps.value = [
-    { label: 'Step 1: 默认请求（无参数）', status: 'pending', detail: '' },
-    { label: 'Step 2: 测试思考开关参数', status: 'pending', detail: '' },
-    { label: 'Step 3: 备用参数格式', status: 'pending', detail: '' },
-  ]
+  detectSteps.value = createInitialSteps()
   Object.assign(modelForm, {
     name: '', api_key_id: keys.value[0]?.id || '', api_format: 'openai_chat',
     model_name: '', temperature: 1.0, top_p: 1.0, thinking: false,
@@ -410,11 +423,7 @@ function editModel(model) {
   editingModel.value = model
   detecting.value = false
   detectDone.value = model.thinking_default !== 'unknown'
-  detectSteps.value = [
-    { label: 'Step 1: 默认请求（无参数）', status: detectDone.value ? 'done' : 'pending', detail: '' },
-    { label: 'Step 2: 测试思考开关参数', status: detectDone.value ? 'done' : 'pending', detail: '' },
-    { label: 'Step 3: 备用参数格式', status: detectDone.value ? 'done' : 'pending', detail: '' },
-  ]
+  detectSteps.value = createInitialSteps(detectDone.value)
   Object.assign(modelForm, {
     name: model.name, api_key_id: model.api_key_id, api_format: model.api_format,
     model_name: model.model_name, temperature: model.temperature,
@@ -433,8 +442,9 @@ async function runDetection() {
   detectDone.value = false
   detectSteps.value = [
     { label: 'Step 1: 默认请求（无参数）', status: 'running', detail: '' },
-    { label: 'Step 2: 测试思考开关参数', status: 'pending', detail: '' },
-    { label: 'Step 3: 备用参数格式', status: 'pending', detail: '' },
+    { label: 'Step 2: 测试 thinking 对象格式', status: 'pending', detail: '' },
+    { label: 'Step 3: 测试 enable_thinking 布尔格式', status: 'pending', detail: '' },
+    { label: 'Step 4: 测试 chat_template_kwargs 格式', status: 'pending', detail: '' },
   ]
 
   try {
@@ -453,20 +463,32 @@ async function runDetection() {
     detectSteps.value[0].status = 'done'
     detectSteps.value[0].detail = `默认${result.thinking_default === 'on' ? '开启' : '关闭'}思考`
 
+    const isDefaultOn = result.thinking_default === 'on'
+    const successReasoningCheck = (step) => isDefaultOn ? (step.has_reasoning === false) : (step.has_reasoning === true)
+    const successText = isDefaultOn ? '关闭有效' : '开启有效'
+
     if (d.step2) {
       detectSteps.value[1].status = d.step2.error ? 'error' : 'done'
-      detectSteps.value[1].detail = d.step2.error || (d.step2.has_reasoning === false ? '关闭成功' : '无效或已默认关闭')
+      detectSteps.value[1].detail = d.step2.error || (successReasoningCheck(d.step2) ? successText : '无效')
     } else {
       detectSteps.value[1].status = 'done'
-      detectSteps.value[1].detail = '跳过（默认已关闭）'
+      detectSteps.value[1].detail = '跳过'
     }
 
     if (d.step3) {
       detectSteps.value[2].status = d.step3.error ? 'error' : 'done'
-      detectSteps.value[2].detail = d.step3.error || (d.step3.has_reasoning === false ? '备用参数有效' : '无效')
+      detectSteps.value[2].detail = d.step3.error || (successReasoningCheck(d.step3) ? successText : '无效')
     } else {
       detectSteps.value[2].status = 'done'
       detectSteps.value[2].detail = '跳过'
+    }
+
+    if (d.step4) {
+      detectSteps.value[3].status = d.step4.error ? 'error' : 'done'
+      detectSteps.value[3].detail = d.step4.error || (successReasoningCheck(d.step4) ? successText : '无效')
+    } else {
+      detectSteps.value[3].status = 'done'
+      detectSteps.value[3].detail = '跳过'
     }
 
     detectDone.value = true
@@ -496,9 +518,10 @@ function thinkingParamLabel(val, direction, thinkingDefault) {
     return '不支持控制（无法通过参数切换）'
   }
   return {
-    thinking_object: 'thinking 对象格式',
+    thinking_object: 'thinking 对象',
     enable_thinking_bool: 'enable_thinking 布尔',
-    unknown: '未检测',
+    chat_template_kwargs: 'chat_template_kwargs',
+    unknown: '未配置',
   }[val] || val
 }
 function thinkingDefaultBadgeClass(val) {
