@@ -115,7 +115,16 @@ async def run_eval_task(task_id: str, db_path: str):
                 
                 for prompt_msgs, c_expected, c_item_id in tests_to_run:
                     from backend.services.llm.base import ChatMessage
-                    chat_messages = [ChatMessage(role=m["role"], content=m["content"]) for m in prompt_msgs]
+                    chat_messages = [
+                        ChatMessage(
+                            role=m["role"],
+                            content=m.get("content") or "",
+                            reasoning_content=m.get("reasoning_content"),
+                            tool_calls=m.get("tool_calls"),
+                            tool_call_id=m.get("tool_call_id"),
+                            name=m.get("name")
+                        ) for m in prompt_msgs
+                    ]
                     
                     # 对每个模型并发请求
                     async def test_model(model_id: str, p_msgs: list, c_exp: str, sub_id: str, raw_prompt_msgs: list):

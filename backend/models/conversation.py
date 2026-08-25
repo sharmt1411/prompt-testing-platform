@@ -6,8 +6,8 @@ from typing import Optional, List
 
 
 class MessageData(BaseModel):
-    role: str  # system / user / assistant
-    content: str
+    role: str  # system / user / assistant / tool
+    content: Optional[str] = ""
     reasoning_content: Optional[str] = None
     tool_calls: Optional[list] = None
     tool_call_id: Optional[str] = None
@@ -25,7 +25,7 @@ class ChatSendRequest(BaseModel):
 
 
 class MessageUpdate(BaseModel):
-    content: str
+    content: Optional[str] = ""
     reasoning_content: Optional[str] = None
     tool_calls: Optional[list] = None
     tool_call_id: Optional[str] = None
@@ -53,7 +53,7 @@ class ConversationCreate(BaseModel):
 class MessageResponse(BaseModel):
     id: str
     role: str
-    content: str
+    content: Optional[str] = ""
     reasoning_content: Optional[str] = None
     tool_calls: Optional[list] = None
     tool_call_id: Optional[str] = None

@@ -25,6 +25,28 @@ if not llm_req_logger.handlers:
     llm_req_logger.propagate = False
 
 
+def _extract_reasoning(target_dict: dict) -> str:
+    """从 response message 或 delta 节点中提取思考过程文本（兼容 OpenRouter, DeepSeek, Anthropic 等多字段名）"""
+    if not isinstance(target_dict, dict):
+        return ""
+    val = target_dict.get("reasoning_content") or target_dict.get("reasoning") or target_dict.get("thinking")
+    if not val:
+        return ""
+    if isinstance(val, str):
+        return val
+    elif isinstance(val, dict):
+        return val.get("text") or val.get("content") or json.dumps(val, ensure_ascii=False)
+    elif isinstance(val, list):
+        parts = []
+        for item in val:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                parts.append(item.get("text") or item.get("content") or "")
+        return "".join(parts)
+    return str(val)
+
+
 class OpenAIChatAdapter(BaseLLMAdapter):
     """OpenAI Chat Completions API 适配器"""
 
@@ -75,6 +97,8 @@ class OpenAIChatAdapter(BaseLLMAdapter):
             body["enable_thinking"] = self.thinking
         elif param == "chat_template_kwargs":
             body["chat_template_kwargs"] = {"enable_thinking": self.thinking}
+        elif param == "reasoning_object":
+            body["reasoning"] = {"enabled": self.thinking}
         # param == "none" / "unknown" → 不发任何控制参数
             
         if stream:
@@ -110,9 +134,10 @@ class OpenAIChatAdapter(BaseLLMAdapter):
         total_time = time.time() - start_time
         data = response.json()
 
-        content = data["choices"][0]["message"].get("content", "")
-        reasoning_content = data["choices"][0]["message"].get("reasoning_content", "")
-        tool_calls = data["choices"][0]["message"].get("tool_calls", None)
+        msg_obj = data.get("choices", [{}])[0].get("message", {})
+        content = msg_obj.get("content", "")
+        reasoning_content = _extract_reasoning(msg_obj)
+        tool_calls = msg_obj.get("tool_calls", None)
         if content is None:
             content = ""
             
@@ -198,7 +223,7 @@ class OpenAIChatAdapter(BaseLLMAdapter):
 
                     delta = choices[0].get("delta", {})
                     content = delta.get("content", "")
-                    reasoning_content = delta.get("reasoning_content", "")
+                    reasoning_content = _extract_reasoning(delta)
                     tool_calls_chunk = delta.get("tool_calls")
 
                     if tool_calls_chunk:

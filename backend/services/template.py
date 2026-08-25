@@ -18,8 +18,7 @@ def render_messages(messages: List[Dict[str, str]], variables: Dict[str, Any]) -
     pattern = re.compile(r'\{\{\s*([a-zA-Z0-9_]+)\s*\}\}')
     
     for msg in messages:
-        content = msg.get("content", "")
-        role = msg.get("role", "")
+        content = msg.get("content") or ""
         
         # 替换匹配到的变量
         def replacer(match):
@@ -28,6 +27,6 @@ def render_messages(messages: List[Dict[str, str]], variables: Dict[str, Any]) -
             return str(variables.get(var_name, match.group(0)))
             
         new_content = pattern.sub(replacer, content)
-        rendered_messages.append({"role": role, "content": new_content})
+        rendered_messages.append({**msg, "content": new_content})
         
     return rendered_messages

@@ -10,7 +10,7 @@ import time
 @dataclass
 class ChatMessage:
     role: str
-    content: str
+    content: Optional[str] = ""
     reasoning_content: Optional[str] = None
     tool_calls: Optional[list] = None
     tool_call_id: Optional[str] = None

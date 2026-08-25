@@ -281,6 +281,7 @@
                   <option value="thinking_object">thinking 对象格式 ({"thinking": {"type": "enabled"}})</option>
                   <option value="enable_thinking_bool">enable_thinking 布尔 ({"enable_thinking": true})</option>
                   <option value="chat_template_kwargs">chat_template_kwargs ({"chat_template_kwargs": {"enable_thinking": true}})</option>
+                  <option value="reasoning_object">reasoning 对象格式 ({"reasoning": {"enabled": true}})</option>
                 </select>
               </div>
 
@@ -292,6 +293,7 @@
                   <option value="thinking_object">thinking 对象格式 ({"thinking": {"type": "disabled"}})</option>
                   <option value="enable_thinking_bool">enable_thinking 布尔 ({"enable_thinking": false})</option>
                   <option value="chat_template_kwargs">chat_template_kwargs ({"chat_template_kwargs": {"enable_thinking": false}})</option>
+                  <option value="reasoning_object">reasoning 对象格式 ({"reasoning": {"enabled": false}})</option>
                 </select>
               </div>
             </div>
@@ -397,6 +399,7 @@ const createInitialSteps = (done = false) => [
   { label: 'Step 2: 测试 thinking 对象格式', status: done ? 'done' : 'pending', detail: '' },
   { label: 'Step 3: 测试 enable_thinking 布尔格式', status: done ? 'done' : 'pending', detail: '' },
   { label: 'Step 4: 测试 chat_template_kwargs 格式', status: done ? 'done' : 'pending', detail: '' },
+  { label: 'Step 5: 测试 reasoning 对象格式', status: done ? 'done' : 'pending', detail: '' },
 ]
 
 // 检测相关状态
@@ -445,6 +448,7 @@ async function runDetection() {
     { label: 'Step 2: 测试 thinking 对象格式', status: 'pending', detail: '' },
     { label: 'Step 3: 测试 enable_thinking 布尔格式', status: 'pending', detail: '' },
     { label: 'Step 4: 测试 chat_template_kwargs 格式', status: 'pending', detail: '' },
+    { label: 'Step 5: 测试 reasoning 对象格式', status: 'pending', detail: '' },
   ]
 
   try {
@@ -491,6 +495,14 @@ async function runDetection() {
       detectSteps.value[3].detail = '跳过'
     }
 
+    if (d.step5) {
+      detectSteps.value[4].status = d.step5.error ? 'error' : 'done'
+      detectSteps.value[4].detail = d.step5.error || (successReasoningCheck(d.step5) ? successText : '无效')
+    } else {
+      detectSteps.value[4].status = 'done'
+      detectSteps.value[4].detail = '跳过'
+    }
+
     detectDone.value = true
   } catch (e) {
     detectSteps.value[0].status = 'error'
@@ -521,6 +533,7 @@ function thinkingParamLabel(val, direction, thinkingDefault) {
     thinking_object: 'thinking 对象',
     enable_thinking_bool: 'enable_thinking 布尔',
     chat_template_kwargs: 'chat_template_kwargs',
+    reasoning_object: 'reasoning 对象',
     unknown: '未配置',
   }[val] || val
 }

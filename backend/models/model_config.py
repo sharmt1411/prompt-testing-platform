@@ -14,8 +14,8 @@ class ModelConfigCreate(BaseModel):
     top_p: float = 1.0
     thinking: bool = False
     thinking_default: str = "unknown"    # unknown / on / off
-    thinking_off_param: str = "unknown"  # unknown / none / thinking_object / enable_thinking_bool / chat_template_kwargs
-    thinking_on_param: str = "unknown"   # unknown / none / thinking_object / enable_thinking_bool / chat_template_kwargs
+    thinking_off_param: str = "unknown"  # unknown / none / thinking_object / enable_thinking_bool / chat_template_kwargs / reasoning_object
+    thinking_on_param: str = "unknown"   # unknown / none / thinking_object / enable_thinking_bool / chat_template_kwargs / reasoning_object
     is_shared: Optional[int] = 0
 
 class ModelConfigUpdate(BaseModel):

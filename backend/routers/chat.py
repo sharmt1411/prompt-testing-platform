@@ -79,7 +79,7 @@ async def chat_send(data: ChatSendRequest, db: aiosqlite.Connection = Depends(ge
     发送消息并获取流式响应（SSE）
     """
     adapter = await get_llm_adapter(data.model_id, db, current_user["id"], data.temperature, data.top_p, data.thinking)
-    messages = [ChatMessage(role=m.role, content=m.content, reasoning_content=m.reasoning_content, tool_calls=m.tool_calls, tool_call_id=m.tool_call_id, name=m.name) for m in data.messages]
+    messages = [ChatMessage(role=m.role, content=m.content if m.content is not None else "", reasoning_content=m.reasoning_content, tool_calls=m.tool_calls, tool_call_id=m.tool_call_id, name=m.name) for m in data.messages]
 
     async def event_stream():
         try:
@@ -116,7 +116,7 @@ async def chat_send(data: ChatSendRequest, db: aiosqlite.Connection = Depends(ge
 async def chat_regenerate(data: RegenerateRequest, db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """从指定节点重新生成（流式 SSE）"""
     adapter = await get_llm_adapter(data.model_id, db, current_user["id"], data.temperature, data.top_p, data.thinking)
-    messages = [ChatMessage(role=m.role, content=m.content, reasoning_content=m.reasoning_content, tool_calls=m.tool_calls, tool_call_id=m.tool_call_id, name=m.name) for m in data.messages]
+    messages = [ChatMessage(role=m.role, content=m.content if m.content is not None else "", reasoning_content=m.reasoning_content, tool_calls=m.tool_calls, tool_call_id=m.tool_call_id, name=m.name) for m in data.messages]
 
     async def event_stream():
         try:

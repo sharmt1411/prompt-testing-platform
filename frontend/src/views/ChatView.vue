@@ -727,7 +727,7 @@ async function streamResponse(modelId, targetIndex = null) {
 
   const messages = contextMessages.map(m => ({ 
     role: m.role, 
-    content: renderTemplate(m.content, varsObj),
+    content: m.content !== undefined && m.content !== null ? renderTemplate(m.content, varsObj) : '',
     reasoning_content: m.reasoning_content || undefined,
     tool_calls: m.tool_calls || undefined,
     tool_call_id: m.tool_call_id || undefined,
@@ -846,17 +846,15 @@ function saveEditMessage() {
 // 重新生成
 async function regenerateFrom(modelId, index) {
   const state = ensureState(modelId)
+  if (index < 0 || index >= state.messages.length) return;
   
-  let userIndex = index;
-  let assistantIndex = index + 1;
-  
-  if (state.messages[index].role === 'assistant') {
-    userIndex = index - 1;
-    assistantIndex = index;
+  let assistantIndex = index;
+  if (state.messages[index].role !== 'assistant') {
+    assistantIndex = index + 1;
   }
   
-  if (userIndex < 0 || state.messages[userIndex].role !== 'user') return;
-  
+  if (assistantIndex <= 0) return;
+
   if (assistantIndex < state.messages.length && state.messages[assistantIndex].role === 'assistant') {
     state.messages[assistantIndex] = { role: 'assistant', content: '', reasoning_content: '', tool_calls: [], isStreaming: true };
   } else {

@@ -40,19 +40,33 @@ class GeminiAdapter(BaseLLMAdapter):
             if getattr(m, "tool_calls", None):
                 for tc in m.tool_calls:
                     if tc.get("type") == "function":
+                        args = tc["function"].get("arguments", {})
+                        if isinstance(args, str):
+                            try:
+                                args = json.loads(args)
+                            except Exception:
+                                args = {}
                         parts.append({
                             "functionCall": {
                                 "name": tc["function"]["name"],
-                                "args": json.loads(tc["function"]["arguments"])
+                                "args": args
                             }
                         })
             # 处理 tool 返回结果
             if m.role == "tool" or m.role == "function":
                 role = "user"
+                func_name = getattr(m, "name", None)
+                if not func_name and getattr(m, "tool_call_id", None):
+                    for prev_m in messages:
+                        if getattr(prev_m, "tool_calls", None):
+                            for tc in prev_m.tool_calls:
+                                if tc.get("id") == m.tool_call_id:
+                                    func_name = tc.get("function", {}).get("name")
+                                    break
                 parts = [{
                     "functionResponse": {
-                        "name": getattr(m, "name", "unknown_function"),
-                        "response": {"result": m.content}
+                        "name": func_name or "unknown_function",
+                        "response": {"result": m.content if m.content is not None else ""}
                     }
                 }]
 

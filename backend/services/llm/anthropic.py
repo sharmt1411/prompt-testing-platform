@@ -42,18 +42,24 @@ class AnthropicAdapter(BaseLLMAdapter):
             if getattr(m, "tool_calls", None):
                 for tc in m.tool_calls:
                     if tc.get("type") == "function":
+                        inp = tc["function"].get("arguments", {})
+                        if isinstance(inp, str):
+                            try:
+                                inp = json.loads(inp)
+                            except Exception:
+                                inp = {}
                         content_blocks.append({
                             "type": "tool_use",
-                            "id": tc["id"],
+                            "id": tc.get("id", ""),
                             "name": tc["function"]["name"],
-                            "input": json.loads(tc["function"]["arguments"])
+                            "input": inp
                         })
             
             if m.role == "tool" or m.role == "function":
                 content_blocks.append({
                     "type": "tool_result",
                     "tool_use_id": getattr(m, "tool_call_id", ""),
-                    "content": m.content
+                    "content": m.content if m.content is not None else ""
                 })
 
             anthropic_messages.append({"role": role, "content": content_blocks})

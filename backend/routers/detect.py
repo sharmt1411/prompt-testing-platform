@@ -30,8 +30,8 @@ class StepResult(BaseModel):
 
 class DetectThinkingResponse(BaseModel):
     thinking_default: str   # on / off
-    thinking_off_param: str # none / thinking_object / enable_thinking_bool / chat_template_kwargs / unknown
-    thinking_on_param: str  # none / thinking_object / enable_thinking_bool / chat_template_kwargs / unknown
+    thinking_off_param: str # none / thinking_object / enable_thinking_bool / chat_template_kwargs / reasoning_object / unknown
+    thinking_on_param: str  # none / thinking_object / enable_thinking_bool / chat_template_kwargs / reasoning_object / unknown
     details: dict
 
 
@@ -60,7 +60,16 @@ async def _probe(
         data = resp.json()
         message = data.get("choices", [{}])[0].get("message", {})
         content = message.get("content", "") or ""
-        reasoning = message.get("reasoning_content", "") or ""
+        reasoning = (
+            message.get("reasoning_content")
+            or message.get("reasoning")
+            or message.get("thinking")
+            or ""
+        )
+        if isinstance(reasoning, dict):
+            reasoning = reasoning.get("text") or reasoning.get("content") or ""
+        elif isinstance(reasoning, list):
+            reasoning = "".join([i.get("text", "") if isinstance(i, dict) else str(i) for i in reasoning])
         has_reasoning = bool(reasoning) or "<think>" in content
         return StepResult(status=200, has_reasoning=has_reasoning)
     except Exception as e:
@@ -72,12 +81,12 @@ async def detect_thinking(data: DetectThinkingRequest, db: aiosqlite.Connection 
     """
     自动检测模型对思考参数的支持情况。
     
-    ⚠️ 注意：此操作会向模型 API 发送最多 4 次真实请求，可能产生少量 Token 费用。
+    ⚠️ 注意：此操作会向模型 API 发送最多 5 次真实请求，可能产生少量 Token 费用。
     
     检测流程：
     1. 不带参数 → 探测默认状态 (thinking_default)
-    2. 如果默认 ON：分别测试三种「关闭」参数 (thinking_object, enable_thinking_bool, chat_template_kwargs)
-    3. 如果默认 OFF：分别测试三种「开启」参数 (thinking_object, enable_thinking_bool, chat_template_kwargs)
+    2. 如果默认 ON：分别测试四种「关闭」参数 (thinking_object, enable_thinking_bool, chat_template_kwargs, reasoning_object)
+    3. 如果默认 OFF：分别测试四种「开启」参数 (thinking_object, enable_thinking_bool, chat_template_kwargs, reasoning_object)
     """
     # 获取 API Key
     cursor = await db.execute("SELECT * FROM api_keys WHERE id = ? AND (user_id = ? OR is_shared = 1)", (data.api_key_id, current_user["id"]))
@@ -128,8 +137,15 @@ async def detect_thinking(data: DetectThinkingRequest, db: aiosqlite.Connection 
                 if step4.status == 200 and not step4.has_reasoning:
                     thinking_off_param = "chat_template_kwargs"
                 else:
-                    # 三种都不行（报错或无效）
-                    thinking_off_param = "none"
+                    # ─── Step 5: 尝试用 reasoning 对象格式关闭 ───
+                    step5 = await _probe(url, headers, data.model_name, {"reasoning": {"enabled": False}})
+                    details["step5"] = {"desc": "reasoning对象格式关闭", "status": step5.status, "has_reasoning": step5.has_reasoning, "error": step5.error}
+
+                    if step5.status == 200 and not step5.has_reasoning:
+                        thinking_off_param = "reasoning_object"
+                    else:
+                        # 四种都不行（报错或无效）
+                        thinking_off_param = "none"
 
         # 如果默认 ON，则 thinking_on_param = none（已经默认开启，无需参数）
         thinking_on_param = "none"
@@ -159,7 +175,14 @@ async def detect_thinking(data: DetectThinkingRequest, db: aiosqlite.Connection 
                 if step4.status == 200 and step4.has_reasoning:
                     thinking_on_param = "chat_template_kwargs"
                 else:
-                    thinking_on_param = "none"
+                    # ─── Step 5: 尝试用 reasoning 对象格式开启 ───
+                    step5 = await _probe(url, headers, data.model_name, {"reasoning": {"enabled": True}})
+                    details["step5"] = {"desc": "reasoning对象格式开启", "status": step5.status, "has_reasoning": step5.has_reasoning, "error": step5.error}
+
+                    if step5.status == 200 and step5.has_reasoning:
+                        thinking_on_param = "reasoning_object"
+                    else:
+                        thinking_on_param = "none"
 
     return DetectThinkingResponse(
         thinking_default=thinking_default,
