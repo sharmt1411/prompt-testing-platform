@@ -111,7 +111,7 @@ export const api = {
 /**
  * SSE 流式请求
  */
-export async function streamChat(url, body, callbacks) {
+export async function streamChat(url, body, callbacks, signal) {
   const { onToken, onStats, onDone, onError } = callbacks
 
   try {
@@ -119,6 +119,7 @@ export async function streamChat(url, body, callbacks) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
       body: JSON.stringify(body),
+      signal,
     })
 
     if (!response.ok) {
@@ -188,14 +189,18 @@ export async function streamChat(url, body, callbacks) {
 
     onDone?.()
   } catch (error) {
-    onError?.(error.message)
+    if (error.name === 'AbortError' || signal?.aborted) {
+      onDone?.({ aborted: true })
+    } else {
+      onError?.(error.message)
+    }
   }
 }
 
 /**
  * 更完善的 SSE 流式请求处理
  */
-export async function streamChatSSE(url, body, callbacks) {
+export async function streamChatSSE(url, body, callbacks, signal) {
   const { onToken, onStats, onDone, onError } = callbacks
 
   try {
@@ -203,6 +208,7 @@ export async function streamChatSSE(url, body, callbacks) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
       body: JSON.stringify(body),
+      signal,
     })
 
     if (!response.ok) {
@@ -279,6 +285,10 @@ export async function streamChatSSE(url, body, callbacks) {
 
     onDone?.()
   } catch (error) {
-    onError?.(error.message)
+    if (error.name === 'AbortError' || signal?.aborted) {
+      onDone?.({ aborted: true })
+    } else {
+      onError?.(error.message)
+    }
   }
 }

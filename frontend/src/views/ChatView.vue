@@ -85,7 +85,14 @@
               <span class="chat-column-title">{{ getModelName(modelId) }}</span>
               <span class="badge badge-primary" style="font-size: 10px; margin-left: 6px;">{{ getModelDetail(modelId) }}</span>
             </div>
-            <div style="display: flex; gap: 6px;">
+            <div style="display: flex; gap: 6px; align-items: center;">
+              <button
+                v-if="chatStates[modelId]?.streaming"
+                class="btn btn-danger btn-sm"
+                @click="stopGeneration(modelId)"
+                title="停止当前模型生成"
+                style="font-size: 12px; padding: 2px 8px;"
+              >🛑 停止</button>
               <button class="btn-icon btn-sm" @click="openSaveToDataset(modelId)" title="存为数据集用例" style="font-size: 14px;">📥</button>
               <button class="btn-icon btn-sm" @click="ensureState(modelId).showConfig = !ensureState(modelId).showConfig" title="覆盖模型设置" style="font-size: 14px;">⚙️</button>
             </div>
@@ -124,6 +131,13 @@
               <div class="msg-role">
                 <span>{{ roleLabels[msg.role] || msg.role }}</span>
                 <div class="msg-actions">
+                  <button
+                    v-if="msg.isStreaming"
+                    class="btn btn-danger btn-sm"
+                    @click="stopGeneration(modelId)"
+                    title="停止生成"
+                    style="font-size: 12px; padding: 4px 8px;"
+                  >🛑 停止</button>
                   <button class="btn btn-secondary btn-sm" @click="editMessage(modelId, idx)" title="编辑" style="font-size: 12px; padding: 4px 8px;" :disabled="msg.isStreaming">✏️ 编辑</button>
                   <button
                     v-if="msg.role === 'user' || msg.role === 'assistant'"
@@ -295,11 +309,20 @@
             rows="1"
           ></textarea>
           <button
+            v-if="anyStreaming"
+            class="btn btn-danger"
+            @click="stopAllGenerations"
+            title="停止所有模型生成"
+          >
+            🛑 停止生成
+          </button>
+          <button
+            v-else
             class="btn btn-primary"
             @click="sendMessage"
-            :disabled="!userInput.trim() || anyStreaming"
+            :disabled="!userInput.trim()"
           >
-            {{ anyStreaming ? '生成中...' : '发送' }}
+            发送
           </button>
         </div>
       </div>
@@ -580,6 +603,7 @@ function ensureState(modelId) {
       streamContent: '',
       streamReasoningContent: '',
       showConfig: false,
+      abortController: null,
       config: {
         temperature: defaultModel ? defaultModel.temperature : 1.0,
         top_p: defaultModel ? defaultModel.top_p : 1.0,
@@ -613,6 +637,26 @@ function getStreamingReasoningContent(modelId) { return ensureState(modelId).str
 const anyStreaming = computed(() => {
   return selectedModelIds.value.some(id => chatStates[id]?.streaming)
 })
+
+function stopGeneration(modelId) {
+  const state = chatStates[modelId]
+  if (state) {
+    if (state.abortController) {
+      state.abortController.abort()
+      state.abortController = null
+    }
+    state.streaming = false
+    state.messages.forEach(m => {
+      if (m.isStreaming) m.isStreaming = false
+    })
+  }
+}
+
+function stopAllGenerations() {
+  for (const modelId of selectedModelIds.value) {
+    stopGeneration(modelId)
+  }
+}
 
 function getModelName(id) {
   return allModels.value.find(m => m.id === id)?.name || '未知模型'
@@ -723,6 +767,12 @@ async function streamResponse(modelId, targetIndex = null) {
     contextMessages = state.messages.slice(0, targetIndex);
   }
 
+  if (state.abortController) {
+    state.abortController.abort()
+  }
+
+  const controller = new AbortController()
+  state.abortController = controller
   state.streaming = true
 
   const messages = contextMessages.map(m => ({ 
@@ -796,15 +846,18 @@ async function streamResponse(modelId, targetIndex = null) {
         state.messages[targetIndex].isStreaming = false
       }
       state.streaming = false
+      state.abortController = null
       if (shouldScroll) scrollToBottom(modelId)
     },
-    onDone() {
-      if (state.streaming) {
-        if (state.messages[targetIndex]) {
-          state.messages[targetIndex].isStreaming = false
-        }
-        state.streaming = false
-        if (shouldScroll) scrollToBottom(modelId)
+    onDone(res) {
+      if (state.messages[targetIndex]) {
+        state.messages[targetIndex].isStreaming = false
+      }
+      state.streaming = false
+      state.abortController = null
+      if (shouldScroll) scrollToBottom(modelId)
+      if (res?.aborted) {
+        showToast(`${getModelName(modelId)}: 已停止生成`, 'info')
       }
     },
     onError(err) {
@@ -812,9 +865,10 @@ async function streamResponse(modelId, targetIndex = null) {
         state.messages[targetIndex].isStreaming = false
       }
       state.streaming = false
+      state.abortController = null
       showToast(`${getModelName(modelId)}: ${err}`, 'error')
     },
-  })
+  }, controller.signal)
 }
 
 // 编辑消息
@@ -881,6 +935,7 @@ function deleteTestMessage(modelId, index) {
 // 清空对话
 function clearAll() {
   for (const modelId of selectedModelIds.value) {
+    stopGeneration(modelId)
     ensureState(modelId).messages = []
     ensureState(modelId).streaming = false
     ensureState(modelId).streamContent = ''
