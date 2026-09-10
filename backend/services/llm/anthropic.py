@@ -7,7 +7,8 @@ import httpx
 from typing import AsyncGenerator, List, Optional
 
 from backend.services.llm.base import BaseLLMAdapter, ChatMessage, ChatResponse, ChatStats
-from backend.services.llm.openai_chat import llm_req_logger
+from backend.services.llm.openai_chat import llm_req_logger, parse_and_log_error
+
 
 class AnthropicAdapter(BaseLLMAdapter):
     def __init__(self, **kwargs):
@@ -106,9 +107,21 @@ class AnthropicAdapter(BaseLLMAdapter):
         llm_req_logger.info(json.dumps(req_log, ensure_ascii=False))
 
         start_time = time.time()
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            response = await client.post(url, headers=self._build_headers(), json=body)
-            response.raise_for_status()
+        try:
+            async with httpx.AsyncClient(timeout=120.0) as client:
+                response = await client.post(url, headers=self._build_headers(), json=body)
+                if response.status_code >= 400:
+                    formatted_err = parse_and_log_error(
+                        url=url, model=self.model_name, status_code=response.status_code,
+                        error_text=response.text, stream=False
+                    )
+                    raise RuntimeError(formatted_err)
+        except httpx.RequestError as e:
+            formatted_err = parse_and_log_error(
+                url=url, model=self.model_name, status_code=None,
+                error_text=f"网络连接异常 ({type(e).__name__}): {str(e)}", stream=False
+            )
+            raise RuntimeError(formatted_err)
 
         total_time = time.time() - start_time
         data = response.json()
@@ -176,66 +189,95 @@ class AnthropicAdapter(BaseLLMAdapter):
         current_tool_call = None
         current_tool_args = ""
 
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            async with client.stream(
-                "POST", url, headers=self._build_headers(), json=body
-            ) as response:
-                response.raise_for_status()
+        try:
+            async with httpx.AsyncClient(timeout=120.0) as client:
+                async with client.stream(
+                    "POST", url, headers=self._build_headers(), json=body
+                ) as response:
+                    if response.status_code >= 400:
+                        err_bytes = await response.aread()
+                        err_text = err_bytes.decode("utf-8", errors="replace")
+                        formatted_err = parse_and_log_error(
+                            url=url, model=self.model_name, status_code=response.status_code,
+                            error_text=err_text, stream=True
+                        )
+                        raise RuntimeError(formatted_err)
 
-                async for line in response.aiter_lines():
-                    if not line.startswith("data: "):
-                        continue
+                    async for line in response.aiter_lines():
+                        if not line.startswith("data: "):
+                            continue
 
-                    data_str = line[6:].strip()
-                    if not data_str:
-                        continue
+                        data_str = line[6:].strip()
+                        if not data_str:
+                            continue
 
-                    try:
-                        data = json.loads(data_str)
-                    except json.JSONDecodeError:
-                        continue
+                        try:
+                            data = json.loads(data_str)
+                        except json.JSONDecodeError:
+                            continue
 
-                    event_type = data.get("type")
+                        event_type = data.get("type")
 
-                    if event_type == "message_start":
-                        input_tokens = data.get("message", {}).get("usage", {}).get("input_tokens", 0)
+                        if event_type == "message_start":
+                            message = data.get("message", {})
+                            usage = message.get("usage", {})
+                            input_tokens = usage.get("input_tokens", input_tokens)
 
-                    elif event_type == "content_block_start":
-                        block = data.get("content_block", {})
-                        if block.get("type") == "tool_use":
-                            current_tool_call = {
-                                "index": data.get("index", 0),
-                                "id": block.get("id"),
-                                "type": "function",
-                                "function": {
-                                    "name": block.get("name"),
-                                    "arguments": ""
+                        elif event_type == "content_block_start":
+                            block = data.get("content_block", {})
+                            if block.get("type") == "tool_use":
+                                current_tool_call = {
+                                    "index": data.get("index", 0),
+                                    "id": block.get("id", ""),
+                                    "type": "function",
+                                    "function": {
+                                        "name": block.get("name", ""),
+                                        "arguments": ""
+                                    }
                                 }
-                            }
-                            current_tool_args = ""
-                            yield f"[TOOL_CALL_CHUNK]{json.dumps([current_tool_call])}"
+                                current_tool_args = ""
+                                yield f"[TOOL_CALL_CHUNK]{json.dumps([current_tool_call])}"
 
-                    elif event_type == "content_block_delta":
-                        delta = data.get("delta", {})
-                        if delta.get("type") == "text_delta":
-                            content = delta.get("text", "")
-                            if first_token_time is None:
-                                first_token_time = time.time() - start_time
-                            yield content
-                            
-                        elif delta.get("type") == "input_json_delta":
-                            arg_chunk = delta.get("partial_json", "")
-                            current_tool_args += arg_chunk
-                            if current_tool_call:
+                        elif event_type == "content_block_delta":
+                            delta = data.get("delta", {})
+                            delta_type = delta.get("type")
+
+                            if delta_type == "text_delta":
+                                text = delta.get("text", "")
+                                if text:
+                                    if first_token_time is None:
+                                        first_token_time = time.time() - start_time
+                                    
+                                    chunk_log = {
+                                        "type": "response_chunk",
+                                        "timestamp": time.time(),
+                                        "model": self.model_name,
+                                        "content": text
+                                    }
+                                    llm_req_logger.info(json.dumps(chunk_log, ensure_ascii=False))
+                                    
+                                    yield text
+
+                            elif delta_type == "input_json_delta":
+                                partial_json = delta.get("partial_json", "")
+                                current_tool_args += partial_json
                                 chunk = {
-                                    "index": current_tool_call["index"],
-                                    "function": {"arguments": arg_chunk}
+                                    "index": data.get("index", 0),
+                                    "function": {
+                                        "arguments": partial_json
+                                    }
                                 }
                                 yield f"[TOOL_CALL_CHUNK]{json.dumps([chunk])}"
 
-                    elif event_type == "message_delta":
-                        usage = data.get("usage", {})
-                        output_tokens = usage.get("output_tokens", output_tokens)
+                        elif event_type == "message_delta":
+                            usage = data.get("usage", {})
+                            output_tokens = usage.get("output_tokens", output_tokens)
+        except httpx.RequestError as e:
+            formatted_err = parse_and_log_error(
+                url=url, model=self.model_name, status_code=None,
+                error_text=f"网络流式请求失败 ({type(e).__name__}): {str(e)}", stream=True
+            )
+            raise RuntimeError(formatted_err)
 
         total_time = time.time() - start_time
         stats = ChatStats(

@@ -7,7 +7,8 @@ import httpx
 from typing import AsyncGenerator, List, Optional
 
 from backend.services.llm.base import BaseLLMAdapter, ChatMessage, ChatResponse, ChatStats
-from backend.services.llm.openai_chat import llm_req_logger
+from backend.services.llm.openai_chat import llm_req_logger, parse_and_log_error
+
 
 class GeminiAdapter(BaseLLMAdapter):
     def __init__(self, **kwargs):
@@ -140,9 +141,21 @@ class GeminiAdapter(BaseLLMAdapter):
         llm_req_logger.info(json.dumps(req_log, ensure_ascii=False))
 
         start_time = time.time()
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            response = await client.post(url, headers=self._build_headers(), json=body)
-            response.raise_for_status()
+        try:
+            async with httpx.AsyncClient(timeout=120.0) as client:
+                response = await client.post(url, headers=self._build_headers(), json=body)
+                if response.status_code >= 400:
+                    formatted_err = parse_and_log_error(
+                        url=url, model=self.model_name, status_code=response.status_code,
+                        error_text=response.text, stream=False
+                    )
+                    raise RuntimeError(formatted_err)
+        except httpx.RequestError as e:
+            formatted_err = parse_and_log_error(
+                url=url, model=self.model_name, status_code=None,
+                error_text=f"网络连接异常 ({type(e).__name__}): {str(e)}", stream=False
+            )
+            raise RuntimeError(formatted_err)
 
         total_time = time.time() - start_time
         data = response.json()
@@ -175,7 +188,7 @@ class GeminiAdapter(BaseLLMAdapter):
         return ChatResponse(content=content, stats=stats, reasoning_content="", tool_calls=tool_calls)
 
     async def chat_stream(self, messages: List[ChatMessage], tools: Optional[List[dict]] = None) -> AsyncGenerator[str, None]:
-        url = f"{self.base_url}/models/{self.model_name}:streamGenerateContent?key={self.api_key}"
+        url = f"{self.base_url}/models/{self.model_name}:streamGenerateContent?key={self.api_key}&alt=sse"
         body = self._build_body(messages, tools=tools)
 
         req_log = {
@@ -193,91 +206,74 @@ class GeminiAdapter(BaseLLMAdapter):
         output_tokens = 0
         input_tokens = 0
 
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            async with client.stream(
-                "POST", url, headers=self._build_headers(), json=body
-            ) as response:
-                response.raise_for_status()
+        try:
+            async with httpx.AsyncClient(timeout=120.0) as client:
+                async with client.stream(
+                    "POST", url, headers=self._build_headers(), json=body
+                ) as response:
+                    if response.status_code >= 400:
+                        err_bytes = await response.aread()
+                        err_text = err_bytes.decode("utf-8", errors="replace")
+                        formatted_err = parse_and_log_error(
+                            url=url, model=self.model_name, status_code=response.status_code,
+                            error_text=err_text, stream=True
+                        )
+                        raise RuntimeError(formatted_err)
 
-                # Gemini 返回的是一个 JSON Array 流，如: [ \n {..}, \n {..} \n ]
-                # httpx 流式读取时我们需要逐块解析
-                buffer = ""
-                async for chunk in response.aiter_text():
-                    buffer += chunk
-                    
-                    # 简单提取 JSON 对象（避免完整解析整个大数组）
-                    # 查找 `{` 和 `}` 的平衡，或者如果是 SSE 形式（某些版本支持 alt=sse）
-                    # 为简便且可靠，Gemini 默认如果是 streamGenerateContent，流是 Server-Sent Events (当添加 ?alt=sse)
-                    # 我们修改 URL 强制 SSE 格式，这样解析起来和 OpenAI 一样简单。
-                    # 等等，默认是 JSON array，我们先不用 alt=sse 因为某些区域可能不支持，直接解析 JSON 对象？
-                    # 最好在 URL 加上 &alt=sse 
-                    pass
+                    async for line in response.aiter_lines():
+                        if not line.startswith("data: "):
+                            continue
 
-        # 重新实现使用 alt=sse
-        url = f"{self.base_url}/models/{self.model_name}:streamGenerateContent?key={self.api_key}&alt=sse"
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            async with client.stream(
-                "POST", url, headers=self._build_headers(), json=body
-            ) as response:
-                response.raise_for_status()
+                        data_str = line[6:].strip()
+                        if data_str == "[DONE]" or not data_str:
+                            continue
 
-                async for line in response.aiter_lines():
-                    if not line.startswith("data: "):
-                        continue
+                        try:
+                            data = json.loads(data_str)
+                        except json.JSONDecodeError:
+                            continue
 
-                    data_str = line[6:].strip()
-                    if data_str == "[DONE]" or not data_str:
-                        continue
+                        usage = data.get("usageMetadata", {})
+                        if usage:
+                            input_tokens = usage.get("promptTokenCount", input_tokens)
+                            output_tokens = usage.get("candidatesTokenCount", output_tokens)
 
-                    try:
-                        data = json.loads(data_str)
-                    except json.JSONDecodeError:
-                        continue
+                        content, tool_calls = self._parse_gemini_response(data)
 
-                    usage = data.get("usageMetadata", {})
-                    if usage:
-                        input_tokens = usage.get("promptTokenCount", input_tokens)
-                        output_tokens = usage.get("candidatesTokenCount", output_tokens)
+                        if tool_calls:
+                            openai_tool_calls_chunk = []
+                            for i, tc in enumerate(tool_calls):
+                                openai_tool_calls_chunk.append({
+                                    "index": i,
+                                    "id": tc["id"],
+                                    "type": "function",
+                                    "function": {
+                                        "name": tc["function"]["name"],
+                                        "arguments": tc["function"]["arguments"]
+                                    }
+                                })
+                            yield f"[TOOL_CALL_CHUNK]{json.dumps(openai_tool_calls_chunk)}"
 
-                    content, tool_calls = self._parse_gemini_response(data)
+                        if content:
+                            if first_token_time is None:
+                                first_token_time = time.time() - start_time
+                            
+                            chunk_log = {
+                                "type": "response_chunk",
+                                "timestamp": time.time(),
+                                "model": self.model_name,
+                                "content": content
+                            }
+                            llm_req_logger.info(json.dumps(chunk_log, ensure_ascii=False))
+                            
+                            yield content
+        except httpx.RequestError as e:
+            formatted_err = parse_and_log_error(
+                url=url, model=self.model_name, status_code=None,
+                error_text=f"网络流式请求失败 ({type(e).__name__}): {str(e)}", stream=True
+            )
+            raise RuntimeError(formatted_err)
 
-                    if tool_calls:
-                        # 对于流式 tool calls，通常是整体一次性返回的
-                        chunk_log = {
-                            "type": "tool_calls_chunk",
-                            "timestamp": time.time(),
-                            "model": self.model_name,
-                            "tool_calls": [{"index": 0, "id": tc["id"], "type": "function", "function": {"name": tc["function"]["name"], "arguments": tc["function"]["arguments"]}} for tc in tool_calls]
-                        }
-                        llm_req_logger.info(json.dumps(chunk_log, ensure_ascii=False))
-                        
-                        # 构造兼容 OpenAI 的 tool_calls chunk
-                        openai_tool_calls_chunk = []
-                        for i, tc in enumerate(tool_calls):
-                            openai_tool_calls_chunk.append({
-                                "index": i,
-                                "id": tc["id"],
-                                "type": "function",
-                                "function": {
-                                    "name": tc["function"]["name"],
-                                    "arguments": tc["function"]["arguments"]
-                                }
-                            })
-                        yield f"[TOOL_CALL_CHUNK]{json.dumps(openai_tool_calls_chunk)}"
-
-                    if content:
-                        if first_token_time is None:
-                            first_token_time = time.time() - start_time
-                        
-                        chunk_log = {
-                            "type": "response_chunk",
-                            "timestamp": time.time(),
-                            "model": self.model_name,
-                            "content": content
-                        }
-                        llm_req_logger.info(json.dumps(chunk_log, ensure_ascii=False))
-                        
-                        yield content
 
         total_time = time.time() - start_time
         stats = ChatStats(

@@ -215,6 +215,18 @@
                     <button class="btn btn-sm btn-primary" @click="continueGeneration(modelId)">🚀 继续生成</button>
                   </div>
                 </div>
+
+                <!-- 渲染错误信息反馈 -->
+                <div v-if="msg.error" class="msg-error-banner">
+                  <div class="msg-error-header">
+                    <span class="msg-error-icon">⚠️</span>
+                    <span class="msg-error-title">模型响应失败</span>
+                  </div>
+                  <div class="msg-error-body">{{ msg.error }}</div>
+                  <div class="msg-error-actions" v-if="!msg.isStreaming">
+                    <button class="btn btn-sm btn-danger" @click="retryMessage(modelId, idx)">🔄 重新生成</button>
+                  </div>
+                </div>
               </div>
 
               <!-- 统计信息 -->
@@ -761,9 +773,12 @@ async function streamResponse(modelId, targetIndex = null) {
   
   if (targetIndex === null) {
     targetIndex = state.messages.length;
-    state.messages.push({ role: 'assistant', content: '', reasoning_content: '', tool_calls: [], isStreaming: true });
+    state.messages.push({ role: 'assistant', content: '', reasoning_content: '', tool_calls: [], isStreaming: true, error: null });
     contextMessages = state.messages.slice(0, targetIndex);
   } else {
+    if (state.messages[targetIndex]) {
+      state.messages[targetIndex].error = null;
+    }
     contextMessages = state.messages.slice(0, targetIndex);
   }
 
@@ -863,13 +878,28 @@ async function streamResponse(modelId, targetIndex = null) {
     onError(err) {
       if (state.messages[targetIndex]) {
         state.messages[targetIndex].isStreaming = false
+        state.messages[targetIndex].error = err
       }
       state.streaming = false
       state.abortController = null
       showToast(`${getModelName(modelId)}: ${err}`, 'error')
+      if (shouldScroll) scrollToBottom(modelId)
     },
   }, controller.signal)
 }
+
+function retryMessage(modelId, index) {
+  const state = ensureState(modelId)
+  if (state.messages[index]) {
+    state.messages[index].error = null
+    state.messages[index].content = ''
+    state.messages[index].reasoning_content = ''
+    state.messages[index].tool_calls = []
+    state.messages[index].isStreaming = true
+    streamResponse(modelId, index)
+  }
+}
+
 
 // 编辑消息
 const editingMsg = ref(null)

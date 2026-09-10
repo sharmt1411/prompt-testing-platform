@@ -47,6 +47,50 @@ def _extract_reasoning(target_dict: dict) -> str:
     return str(val)
 
 
+def parse_and_log_error(url: str, model: str, status_code: Optional[int], error_text: str, stream: bool) -> str:
+    """解析服务端错误响应体，记录结构化错误日志到 llm_requests.log，并返回格式化后的友好错误提示"""
+    msg = ""
+    if error_text:
+        try:
+            err_json = json.loads(error_text)
+            if isinstance(err_json, dict):
+                if "error" in err_json:
+                    err_obj = err_json["error"]
+                    if isinstance(err_obj, dict):
+                        msg = err_obj.get("message") or err_obj.get("detail") or str(err_obj)
+                    else:
+                        msg = str(err_obj)
+                elif "detail" in err_json:
+                    msg = str(err_json["detail"])
+                elif "message" in err_json:
+                    msg = str(err_json["message"])
+        except Exception:
+            pass
+
+    if not msg:
+        msg = error_text.strip() if error_text else (f"HTTP {status_code}" if status_code else "网络请求异常")
+
+    # 限制单行错误信息最大长度，避免超长网页或乱码
+    if len(msg) > 1000:
+        msg = msg[:1000] + "..."
+
+    status_prefix = f"[{status_code}] " if status_code else ""
+    formatted_error = f"{status_prefix}{msg}"
+
+    err_log = {
+        "type": "error",
+        "timestamp": time.time(),
+        "url": url,
+        "model": model,
+        "stream": stream,
+        "status_code": status_code,
+        "error": formatted_error,
+        "raw_response": (error_text[:2000] if error_text else "")
+    }
+    llm_req_logger.error(json.dumps(err_log, ensure_ascii=False))
+    return formatted_error
+
+
 class OpenAIChatAdapter(BaseLLMAdapter):
     """OpenAI Chat Completions API 适配器"""
 
@@ -127,9 +171,21 @@ class OpenAIChatAdapter(BaseLLMAdapter):
         llm_req_logger.info(json.dumps(req_log, ensure_ascii=False))
 
         start_time = time.time()
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            response = await client.post(url, headers=self._build_headers(), json=body)
-            response.raise_for_status()
+        try:
+            async with httpx.AsyncClient(timeout=120.0) as client:
+                response = await client.post(url, headers=self._build_headers(), json=body)
+                if response.status_code >= 400:
+                    formatted_err = parse_and_log_error(
+                        url=url, model=self.model_name, status_code=response.status_code,
+                        error_text=response.text, stream=False
+                    )
+                    raise RuntimeError(formatted_err)
+        except httpx.RequestError as e:
+            formatted_err = parse_and_log_error(
+                url=url, model=self.model_name, status_code=None,
+                error_text=f"网络连接异常 ({type(e).__name__}): {str(e)}", stream=False
+            )
+            raise RuntimeError(formatted_err)
 
         total_time = time.time() - start_time
         data = response.json()
@@ -192,79 +248,94 @@ class OpenAIChatAdapter(BaseLLMAdapter):
         output_tokens = 0
         input_tokens = 0
 
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            async with client.stream(
-                "POST", url, headers=self._build_headers(), json=body
-            ) as response:
-                response.raise_for_status()
+        try:
+            async with httpx.AsyncClient(timeout=120.0) as client:
+                async with client.stream(
+                    "POST", url, headers=self._build_headers(), json=body
+                ) as response:
+                    if response.status_code >= 400:
+                        err_bytes = await response.aread()
+                        err_text = err_bytes.decode("utf-8", errors="replace")
+                        formatted_err = parse_and_log_error(
+                            url=url, model=self.model_name, status_code=response.status_code,
+                            error_text=err_text, stream=True
+                        )
+                        raise RuntimeError(formatted_err)
 
-                async for line in response.aiter_lines():
-                    if not line.startswith("data: "):
-                        continue
+                    async for line in response.aiter_lines():
+                        if not line.startswith("data: "):
+                            continue
 
-                    data_str = line[6:].strip()
-                    if data_str == "[DONE]":
-                        break
+                        data_str = line[6:].strip()
+                        if data_str == "[DONE]":
+                            break
 
-                    try:
-                        data = json.loads(data_str)
-                    except json.JSONDecodeError:
-                        continue
+                        try:
+                            data = json.loads(data_str)
+                        except json.JSONDecodeError:
+                            continue
 
-                    # 处理 usage 信息（在最后一个 chunk 中）
-                    usage = data.get("usage")
-                    if usage:
-                        input_tokens = usage.get("prompt_tokens", 0)
-                        output_tokens = usage.get("completion_tokens", output_tokens)
+                        # 处理 usage 信息（在最后一个 chunk 中）
+                        usage = data.get("usage")
+                        if usage:
+                            input_tokens = usage.get("prompt_tokens", 0)
+                            output_tokens = usage.get("completion_tokens", output_tokens)
 
-                    choices = data.get("choices", [])
-                    if not choices:
-                        continue
+                        choices = data.get("choices", [])
+                        if not choices:
+                            continue
 
-                    delta = choices[0].get("delta", {})
-                    content = delta.get("content", "")
-                    reasoning_content = _extract_reasoning(delta)
-                    tool_calls_chunk = delta.get("tool_calls")
+                        delta = choices[0].get("delta", {})
+                        content = delta.get("content", "")
+                        reasoning_content = _extract_reasoning(delta)
+                        tool_calls_chunk = delta.get("tool_calls")
 
-                    if tool_calls_chunk:
-                        chunk_log = {
-                            "type": "tool_calls_chunk",
-                            "timestamp": time.time(),
-                            "model": self.model_name,
-                            "tool_calls": tool_calls_chunk
-                        }
-                        llm_req_logger.info(json.dumps(chunk_log, ensure_ascii=False))
-                        yield f"[TOOL_CALL_CHUNK]{json.dumps(tool_calls_chunk)}"
+                        if tool_calls_chunk:
+                            chunk_log = {
+                                "type": "tool_calls_chunk",
+                                "timestamp": time.time(),
+                                "model": self.model_name,
+                                "tool_calls": tool_calls_chunk
+                            }
+                            llm_req_logger.info(json.dumps(chunk_log, ensure_ascii=False))
+                            yield f"[TOOL_CALL_CHUNK]{json.dumps(tool_calls_chunk)}"
 
-                    if reasoning_content:
-                        if first_token_time is None:
-                            first_token_time = time.time() - start_time
-                        
-                        chunk_log = {
-                            "type": "reasoning_chunk",
-                            "timestamp": time.time(),
-                            "model": self.model_name,
-                            "reasoning_content": reasoning_content
-                        }
-                        llm_req_logger.info(json.dumps(chunk_log, ensure_ascii=False))
-                        
-                        yield f"[REASONING]{reasoning_content}"
+                        if reasoning_content:
+                            if first_token_time is None:
+                                first_token_time = time.time() - start_time
+                            
+                            chunk_log = {
+                                "type": "reasoning_chunk",
+                                "timestamp": time.time(),
+                                "model": self.model_name,
+                                "reasoning_content": reasoning_content
+                            }
+                            llm_req_logger.info(json.dumps(chunk_log, ensure_ascii=False))
+                            
+                            yield f"[REASONING]{reasoning_content}"
 
-                    if content:
-                        if first_token_time is None:
-                            first_token_time = time.time() - start_time
-                        
-                        chunk_log = {
-                            "type": "response_chunk",
-                            "timestamp": time.time(),
-                            "model": self.model_name,
-                            "content": content
-                        }
-                        llm_req_logger.info(json.dumps(chunk_log, ensure_ascii=False))
-                        
-                        yield content
+                        if content:
+                            if first_token_time is None:
+                                first_token_time = time.time() - start_time
+                            
+                            chunk_log = {
+                                "type": "response_chunk",
+                                "timestamp": time.time(),
+                                "model": self.model_name,
+                                "content": content
+                            }
+                            llm_req_logger.info(json.dumps(chunk_log, ensure_ascii=False))
+                            
+                            yield content
+        except httpx.RequestError as e:
+            formatted_err = parse_and_log_error(
+                url=url, model=self.model_name, status_code=None,
+                error_text=f"网络流式请求失败 ({type(e).__name__}): {str(e)}", stream=True
+            )
+            raise RuntimeError(formatted_err)
 
         # 发送统计信息
+
         total_time = time.time() - start_time
         stats = ChatStats(
             first_token_time=first_token_time or total_time,
