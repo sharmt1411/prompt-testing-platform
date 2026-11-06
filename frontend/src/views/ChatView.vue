@@ -3,12 +3,27 @@
     <!-- 顶部工具栏 -->
     <div class="page-header" style="gap: 12px; flex-wrap: wrap;">
       <h1 class="page-title">💬 对话测试</h1>
-      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: auto;">
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto;">
         <button class="btn btn-sm" @click="showModelSelection = !showModelSelection" :class="showModelSelection ? 'btn-primary' : 'btn-secondary'">
           🤖 选择模型 ({{selectedModelIds.length}})
         </button>
         <button class="btn btn-sm" @click="useUnifiedConfig = !useUnifiedConfig" title="统一模型设置" :class="useUnifiedConfig ? 'btn-primary' : 'btn-secondary'">
           ⚙️ 统一设置
+        </button>
+        <button
+          class="btn btn-sm"
+          @click="syncScrollEnabled = !syncScrollEnabled"
+          :class="syncScrollEnabled ? 'btn-primary' : 'btn-secondary'"
+          title="开启后，滚动某一列时其他模型列将根据消息内容自动对齐滚动"
+        >
+          🔗 内容同步滚动
+        </button>
+        <button
+          class="btn btn-secondary btn-sm"
+          @click="toggleAllToolsFold"
+          :title="globalFoldTools ? '展开所有工具调用与返回结果' : '折叠所有工具调用与返回结果'"
+        >
+          {{ globalFoldTools ? '📂 展开工具' : '📁 折叠工具' }}
         </button>
         <button class="btn btn-secondary btn-sm" @click="openLoadDatasetModal" title="从数据集载入已有上下文">📂 数据集载入</button>
         <button class="btn btn-secondary btn-sm" @click="openLoadTextModal" title="从文本/JSON载入临时对话">📄 文本载入</button>
@@ -120,147 +135,382 @@
             </div>
           </div>
 
-          <!-- 消息列表 -->
-          <div class="chat-messages" :ref="el => setMsgRef(modelId, el)">
-            <div
-              v-for="(msg, idx) in getMessages(modelId)"
-              :key="idx"
-              class="chat-message"
-              :class="msg.role"
-            >
-              <div class="msg-role">
-                <span>{{ roleLabels[msg.role] || msg.role }}</span>
-                <div class="msg-actions">
+          <!-- 抽离置顶的独立 System Prompt 栏 -->
+          <div class="sticky-system-bar">
+            <div class="sticky-system-header" @click="ensureState(modelId).showSystemEditor = !ensureState(modelId).showSystemEditor">
+              <div style="display: flex; align-items: center; gap: 6px; overflow: hidden; flex: 1;">
+                <span class="badge" style="background: rgba(20, 184, 166, 0.15); color: var(--primary); font-size: 10px; flex-shrink: 0;">📋 SYSTEM</span>
+                <span class="sticky-system-preview" v-if="getModelSystemPrompt(modelId)">
+                  {{ getModelSystemPrompt(modelId) }}
+                </span>
+                <span v-else style="font-size: 12px; color: var(--text-muted); font-style: italic;">未设置系统提示词（点击编辑）</span>
+              </div>
+              <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;" @click.stop>
+                <span v-if="getModelSystemPrompt(modelId)" style="font-size: 11px; color: var(--text-muted);">
+                  {{ getModelSystemPrompt(modelId).length }}字
+                </span>
+                <button
+                  v-if="selectedModelIds.length > 1 && getModelSystemPrompt(modelId)"
+                  class="btn btn-secondary btn-sm"
+                  style="padding: 2px 6px; font-size: 11px;"
+                  @click="syncSystemPromptToAll(getModelSystemPrompt(modelId), modelId)"
+                  title="将当前模型的 System Prompt 同步覆盖到所有模型"
+                >🔄 同步到全部</button>
+                <button
+                  class="btn btn-secondary btn-sm"
+                  style="padding: 2px 6px; font-size: 11px;"
+                  @click="ensureState(modelId).showSystemEditor = !ensureState(modelId).showSystemEditor"
+                >
+                  {{ ensureState(modelId).showSystemEditor ? '收起 ▲' : '✏️ 编辑 ▼' }}
+                </button>
+              </div>
+            </div>
+            <div v-if="ensureState(modelId).showSystemEditor" class="sticky-system-body">
+              <textarea
+                class="form-textarea"
+                :value="getModelSystemPrompt(modelId)"
+                @input="onModelSystemInput(modelId, $event.target.value)"
+                placeholder="输入当前模型专属的 System Prompt..."
+                rows="4"
+                style="font-size: 12.5px; max-height: 220px; overflow-y: auto;"
+              ></textarea>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px;">
+                <span style="font-size: 11px; color: var(--text-muted);">💡 此处修改仅作用于 {{ getModelName(modelId) }}，可点击右侧按钮同步给其他模型</span>
+                <div style="display: flex; gap: 6px;">
                   <button
-                    v-if="msg.isStreaming"
-                    class="btn btn-danger btn-sm"
-                    @click="stopGeneration(modelId)"
-                    title="停止生成"
-                    style="font-size: 12px; padding: 4px 8px;"
-                  >🛑 停止</button>
-                  <button class="btn btn-secondary btn-sm" @click="editMessage(modelId, idx)" title="编辑" style="font-size: 12px; padding: 4px 8px;" :disabled="msg.isStreaming">✏️ 编辑</button>
-                  <button
-                    v-if="msg.role === 'user' || msg.role === 'assistant'"
+                    v-if="selectedModelIds.length > 1"
                     class="btn btn-secondary btn-sm"
-                    @click="regenerateFrom(modelId, idx)"
-                    title="重新生成回复"
-                    style="font-size: 12px; padding: 4px 8px;"
-                    :disabled="msg.isStreaming"
-                  >🔄 重新生成</button>
-                  <button class="btn btn-secondary btn-sm" @click="deleteTestMessage(modelId, idx)" title="删除" style="font-size: 12px; padding: 4px 8px; color: var(--danger);" :disabled="msg.isStreaming">🗑️ 删除</button>
+                    style="padding: 3px 8px; font-size: 11px;"
+                    @click="syncSystemPromptToAll(getModelSystemPrompt(modelId), modelId)"
+                  >🔄 同步到所有模型</button>
+                  <button
+                    class="btn btn-primary btn-sm"
+                    style="padding: 3px 8px; font-size: 11px;"
+                    @click="ensureState(modelId).showSystemEditor = false"
+                  >完成</button>
                 </div>
               </div>
-              <div
-                v-if="editingMsg && editingMsg.modelId === modelId && editingMsg.index === idx"
-                style="margin-top: 6px;"
-              >
-                <div v-if="msg.role === 'assistant'" style="margin-bottom: 8px;">
-                  <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;">思考过程 (Reasoning Content):</div>
-                  <textarea
-                    class="form-textarea"
-                    v-model="editingMsg.reasoning_content"
-                    rows="2"
-                    style="min-height: 40px; background: var(--bg-tertiary);"
-                  ></textarea>
-                </div>
-                <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;">{{ msg.role === 'assistant' ? '正式回复 (Content):' : '消息内容:' }}</div>
-                <textarea
-                  class="form-textarea"
-                  v-model="editingMsg.content"
-                  @input="autoResize"
-                  :ref="el => { if(el) setTimeout(() => autoResize(el), 50) }"
-                  style="max-height: 400px; overflow-y: auto; resize: none; field-sizing: content;"
-                ></textarea>
-                <div style="display: flex; gap: 6px; margin-top: 6px;">
-                  <button class="btn btn-primary btn-sm" @click="saveEditMessage">保存</button>
-                  <button class="btn btn-secondary btn-sm" @click="editingMsg = null">取消</button>
-                </div>
-              </div>
-              <div v-else class="msg-content">
-                <div v-if="msg.reasoning_content" style="padding: 10px; background: var(--bg-tertiary); border-left: 3px solid var(--primary-color); color: var(--text-secondary); margin-bottom: 8px; font-size: 13px; white-space: pre-wrap;">{{ msg.reasoning_content }}<span class="typing-indicator" v-if="msg.isStreaming && !msg.content && (!msg.tool_calls || msg.tool_calls.length === 0)"><span></span><span></span><span></span></span></div>
-                
-                <template v-if="msg.role !== 'tool' && (msg.content || (!msg.reasoning_content && (!msg.tool_calls || msg.tool_calls.length === 0)))">
-                  {{ msg.content }}
-                  <span class="typing-indicator" v-if="msg.isStreaming && (msg.content || (!msg.reasoning_content && !msg.tool_calls))">
-                    <span></span><span></span><span></span>
-                  </span>
-                </template>
+            </div>
+          </div>
 
-                <!-- 渲染工具调用 -->
-                <div v-if="msg.tool_calls && msg.tool_calls.length > 0" style="margin-top: 10px; display: flex; flex-direction: column; gap: 8px;">
-                  <div v-for="(tc, tcIdx) in msg.tool_calls" :key="tcIdx" style="background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 6px; overflow: hidden;">
-                    <div style="padding: 6px 12px; background: var(--bg-tertiary); border-bottom: 1px solid var(--border-color); font-size: 12px; font-weight: bold; color: var(--text-color); display: flex; justify-content: space-between; align-items: center;">
-                      <span>🛠️ 调用工具: {{ tc.function?.name || '未知函数' }}</span>
-                      <span style="font-size: 10px; color: var(--text-secondary);">ID: {{ tc.id }}</span>
-                    </div>
-                    <div style="padding: 10px; font-family: monospace; font-size: 12px; color: var(--text-secondary); white-space: pre-wrap;">
-                      {{ tc.function?.arguments || '' }}
-                    </div>
-                  </div>
-                  <div v-if="msg.isStreaming" class="typing-indicator" style="margin-top: 4px;"><span></span><span></span><span></span></div>
-                  <!-- 添加工具返回按钮 -->
-                  <div v-if="!msg.isStreaming && idx === getMessages(modelId).length - 1" style="display: flex; justify-content: flex-end; margin-top: 4px;">
-                    <button class="btn btn-sm btn-secondary" @click="addToolResponseTemplate(modelId, msg)">🔧 模拟工具返回</button>
-                  </div>
-                </div>
-
-                <!-- 渲染工具结果消息 -->
-                <div v-if="msg.role === 'tool'" style="font-family: monospace; font-size: 13px; color: var(--text-color); white-space: pre-wrap; background: var(--bg-tertiary); padding: 8px; border-radius: 4px;">
-                  <div style="font-size: 11px; color: var(--text-secondary); margin-bottom: 4px; display: flex; justify-content: space-between;">
-                    <span>目标工具: {{ msg.name || '未知' }}</span>
-                    <span>ID: {{ msg.tool_call_id || '未知' }}</span>
-                  </div>
-                  {{ msg.content }}
-                  <div v-if="!msg.isStreaming && idx === getMessages(modelId).length - 1" style="display: flex; justify-content: flex-end; margin-top: 8px;">
-                    <button class="btn btn-sm btn-primary" @click="continueGeneration(modelId)">🚀 继续生成</button>
-                  </div>
-                </div>
-
-                <!-- 渲染错误信息反馈 -->
-                <div v-if="msg.error" class="msg-error-banner">
-                  <div class="msg-error-header">
-                    <span class="msg-error-icon">⚠️</span>
-                    <span class="msg-error-title">模型响应失败</span>
-                  </div>
-                  <div class="msg-error-body">{{ msg.error }}</div>
-                  <div class="msg-error-actions" v-if="!msg.isStreaming">
-                    <button class="btn btn-sm btn-danger" @click="retryMessage(modelId, idx)">🔄 重新生成</button>
-                  </div>
-                </div>
-              </div>
-
-              <!-- 统计信息 -->
-              <div class="msg-stats" v-if="msg.stats">
-                <span class="stat-item">⏱️ 首token: {{ msg.stats.first_token_time }}s</span>
-                <span class="stat-item">⏳ 总耗时: {{ msg.stats.total_time }}s</span>
-                <span class="stat-item">📊 TPM: {{ msg.stats.tokens_per_minute }}</span>
+          <!-- 消息列表 -->
+          <div
+            class="chat-messages"
+            :ref="el => setMsgRef(modelId, el)"
+            @mouseenter="activeScrollModelId = modelId"
+            @scroll="onColumnScroll(modelId, $event)"
+          >
+            <!-- 已折叠历史消息提示条 -->
+            <div
+              v-if="getCollapsedCount(modelId) > 0"
+              class="collapsed-history-banner"
+              @click="unfoldHistory(modelId)"
+            >
+              <span>📁 已折叠此前 <b>{{ getCollapsedCount(modelId) }}</b> 条历史消息（重测时仍会完整作为上下文发送）</span>
+              <div style="display: flex; gap: 6px;" @click.stop>
+                <button class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 11px;" @click="unfoldHistoryStep(modelId, 4)">➕ 展开近4条</button>
+                <button class="btn btn-primary btn-sm" style="padding: 2px 8px; font-size: 11px;" @click="unfoldHistory(modelId)">⬇️ 全部展开</button>
               </div>
             </div>
 
+            <template v-for="(msg, idx) in getMessages(modelId)" :key="idx">
+              <div
+                v-if="msg.role !== 'system' && idx >= (ensureState(modelId).collapsedBeforeIdx || 0)"
+                class="chat-message"
+                :class="[msg.role, { 'is-anchor-msg': isMessageAnchor(modelId, idx) }]"
+                :data-msg-idx="idx"
+              >
+                <div class="msg-role">
+                  <span class="msg-index-badge">#{{ getVisibleTurnNumber(modelId, idx) }}</span>
+                  <span>{{ roleLabels[msg.role] || msg.role }}</span>
+                  <span v-if="isMessageAnchor(modelId, idx)" class="badge badge-primary" style="font-size: 10px; padding: 1px 6px;">🎯 重测锚点</span>
 
+                  <div class="msg-actions">
+                    <button
+                      v-if="msg.isStreaming"
+                      class="btn btn-danger btn-sm"
+                      @click="stopGeneration(modelId)"
+                      title="停止生成"
+                      style="font-size: 11px; padding: 3px 6px;"
+                    >🛑 停止</button>
+                    <button
+                      v-if="hasPriorVisibleMessages(modelId, idx)"
+                      class="btn btn-secondary btn-sm"
+                      @click="foldBeforeMessage(modelId, idx)"
+                      title="折叠此条消息之前的所有历史对话（不删除数据）"
+                      style="font-size: 11px; padding: 3px 6px;"
+                    >⬆️ 折叠此前</button>
+                    <button
+                      v-if="selectedModelIds.length > 1"
+                      class="btn btn-secondary btn-sm"
+                      @click="alignOtherColumnsToMessage(modelId, idx, true)"
+                      title="将其他模型列按内容匹配同步滚动对齐到此条消息"
+                      style="font-size: 11px; padding: 3px 6px;"
+                    >📍 对齐</button>
+                    <button
+                      v-if="msg.role === 'user' || msg.role === 'assistant'"
+                      class="btn btn-sm"
+                      :class="isMessageAnchor(modelId, idx) ? 'btn-primary' : 'btn-secondary'"
+                      @click="setAnchorMessage(modelId, idx)"
+                      title="设为重测锚点，方便修改提示词后在底部一键从此处重测"
+                      style="font-size: 11px; padding: 3px 6px;"
+                    >🎯 锚点</button>
+                    <button
+                      class="btn btn-secondary btn-sm"
+                      @click="editMessage(modelId, idx)"
+                      title="编辑"
+                      style="font-size: 11px; padding: 3px 6px;"
+                      :disabled="msg.isStreaming"
+                    >✏️ 编辑</button>
+                    <button
+                      v-if="msg.role === 'user' || msg.role === 'assistant'"
+                      class="btn btn-secondary btn-sm"
+                      @click="regenerateFrom(modelId, idx, true)"
+                      title="从此处重新生成回复（保留后续对话）"
+                      style="font-size: 11px; padding: 3px 6px;"
+                      :disabled="msg.isStreaming"
+                    >🔄 重新生成</button>
+                    <button
+                      class="btn btn-secondary btn-sm"
+                      @click="deleteTestMessage(modelId, idx)"
+                      title="删除"
+                      style="font-size: 11px; padding: 3px 6px; color: var(--danger);"
+                      :disabled="msg.isStreaming"
+                    >🗑️</button>
+                  </div>
+                </div>
+
+                <!-- 编辑模式 -->
+                <div
+                  v-if="editingMsg && editingMsg.modelId === modelId && editingMsg.index === idx"
+                  style="margin-top: 6px;"
+                >
+                  <div v-if="msg.role === 'assistant'" style="margin-bottom: 8px;">
+                    <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;">思考过程 (Reasoning Content):</div>
+                    <textarea
+                      class="form-textarea"
+                      v-model="editingMsg.reasoning_content"
+                      rows="2"
+                      style="min-height: 40px; background: var(--bg-tertiary);"
+                    ></textarea>
+                  </div>
+                  <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;">{{ msg.role === 'assistant' ? '正式回复 (Content):' : '消息内容:' }}</div>
+                  <textarea
+                    class="form-textarea"
+                    v-model="editingMsg.content"
+                    @input="autoResize"
+                    :ref="el => { if(el) setTimeout(() => autoResize(el), 50) }"
+                    style="max-height: 400px; overflow-y: auto; resize: none; field-sizing: content;"
+                  ></textarea>
+                  <div style="display: flex; gap: 6px; margin-top: 6px;">
+                    <button class="btn btn-primary btn-sm" @click="saveEditMessage">保存</button>
+                    <button class="btn btn-secondary btn-sm" @click="editingMsg = null">取消</button>
+                  </div>
+                </div>
+
+                <!-- 正常展示模式 -->
+                <div v-else class="msg-content">
+                  <!-- 思考过程（支持折叠） -->
+                  <div v-if="msg.reasoning_content" class="collapsible-block reasoning-block">
+                    <div class="collapsible-header" @click="toggleMsgFold(msg, 'reasoning')">
+                      <span>💭 思考过程 ({{ msg.reasoning_content.length }} 字)</span>
+                      <span style="font-size: 11px; color: var(--text-muted);">
+                        {{ isMsgPartFolded(msg, 'reasoning') ? '展开 ▼' : '收起 ▲' }}
+                      </span>
+                    </div>
+                    <div v-if="!isMsgPartFolded(msg, 'reasoning')" class="collapsible-body" style="border-left: 3px solid var(--primary); color: var(--text-secondary); font-size: 13px;">
+                      {{ msg.reasoning_content }}<span class="typing-indicator" v-if="msg.isStreaming && !msg.content && (!msg.tool_calls || msg.tool_calls.length === 0)"><span></span><span></span><span></span></span>
+                    </div>
+                  </div>
+                  
+                  <!-- 普通文本内容 -->
+                  <template v-if="msg.role !== 'tool' && (msg.content || (!msg.reasoning_content && (!msg.tool_calls || msg.tool_calls.length === 0)))">
+                    {{ msg.content }}
+                    <span class="typing-indicator" v-if="msg.isStreaming && (msg.content || (!msg.reasoning_content && !msg.tool_calls))">
+                      <span></span><span></span><span></span>
+                    </span>
+                  </template>
+
+                  <!-- 渲染工具调用（支持参数折叠） -->
+                  <div v-if="msg.tool_calls && msg.tool_calls.length > 0" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;">
+                    <div v-for="(tc, tcIdx) in msg.tool_calls" :key="tcIdx" class="tool-call-card">
+                      <div class="tool-call-header" @click="toggleToolCallFold(msg, tcIdx)">
+                        <div style="display: flex; align-items: center; gap: 6px; overflow: hidden; flex: 1;">
+                          <span style="font-weight: 600; color: var(--text-color); flex-shrink: 0;">🛠️ 调用: {{ tc.function?.name || '未知函数' }}</span>
+                          <span v-if="isToolCallFolded(msg, tcIdx, tc)" class="tool-inline-preview">
+                            {{ formatSingleLinePreview(tc.function?.arguments, 60) }}
+                          </span>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+                          <span v-if="tc.id" style="font-size: 10px; color: var(--text-muted);">ID: {{ tc.id }}</span>
+                          <span style="font-size: 11px; color: var(--primary);">
+                            {{ isToolCallFolded(msg, tcIdx, tc) ? '展开 ▼' : '收起 ▲' }}
+                          </span>
+                        </div>
+                      </div>
+                      <div v-if="!isToolCallFolded(msg, tcIdx, tc)" class="tool-call-body">
+                        {{ tc.function?.arguments || '' }}
+                      </div>
+                    </div>
+                    <div v-if="msg.isStreaming" class="typing-indicator" style="margin-top: 4px;"><span></span><span></span><span></span></div>
+                    <!-- 添加工具返回按钮 -->
+                    <div v-if="!msg.isStreaming && idx === getMessages(modelId).length - 1" style="display: flex; justify-content: flex-end; margin-top: 4px;">
+                      <button class="btn btn-sm btn-secondary" @click="addToolResponseTemplate(modelId, msg)">🔧 模拟工具返回</button>
+                    </div>
+                  </div>
+
+                  <!-- 渲染工具结果消息（默认折叠，操作外置） -->
+                  <div v-if="msg.role === 'tool'" class="tool-result-card">
+                    <div class="tool-result-header" @click="toggleMsgFold(msg, 'tool')">
+                      <div style="display: flex; align-items: center; gap: 6px; overflow: hidden; flex: 1;">
+                        <span style="font-weight: 600; color: var(--text-color); flex-shrink: 0;">
+                          🔧 工具返回{{ resolveToolName(getMessages(modelId), msg, idx) ? ': ' + resolveToolName(getMessages(modelId), msg, idx) : '' }}
+                        </span>
+                        <span v-if="isToolResultFolded(msg)" class="tool-inline-preview">
+                          {{ formatSingleLinePreview(msg.content, 65) }}
+                        </span>
+                      </div>
+                      <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+                        <span style="font-size: 10px; color: var(--text-muted);" v-if="msg.content">{{ msg.content.length }} 字符</span>
+                        <span style="font-size: 10px; color: var(--text-muted);" v-if="msg.tool_call_id">ID: {{ msg.tool_call_id }}</span>
+                        <span style="font-size: 11px; color: var(--primary); font-weight: 500;">
+                          {{ isToolResultFolded(msg) ? '展开 ▼' : '收起 ▲' }}
+                        </span>
+                      </div>
+                    </div>
+                    <div v-if="!isToolResultFolded(msg)" class="tool-result-body">
+                      {{ msg.content }}
+                    </div>
+                    <div v-if="!msg.isStreaming && idx === getMessages(modelId).length - 1" style="display: flex; justify-content: flex-end; padding: 6px 10px; border-top: 1px solid var(--border-color); background: var(--bg-secondary);">
+                      <button class="btn btn-sm btn-primary" @click="continueGeneration(modelId)">🚀 继续生成</button>
+                    </div>
+                  </div>
+
+                  <!-- 渲染错误信息反馈 -->
+                  <div v-if="msg.error" class="msg-error-banner">
+                    <div class="msg-error-header">
+                      <span class="msg-error-icon">⚠️</span>
+                      <span class="msg-error-title">模型响应失败</span>
+                    </div>
+                    <div class="msg-error-body">{{ msg.error }}</div>
+                    <div class="msg-error-actions" v-if="!msg.isStreaming">
+                      <button class="btn btn-sm btn-danger" @click="retryMessage(modelId, idx)">🔄 重新生成</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 统计信息 -->
+                <div class="msg-stats" v-if="msg.stats">
+                  <span class="stat-item">⏱️ 首token: {{ msg.stats.first_token_time }}s</span>
+                  <span class="stat-item">⏳ 总耗时: {{ msg.stats.total_time }}s</span>
+                  <span class="stat-item">📊 TPM: {{ msg.stats.tokens_per_minute }}</span>
+                </div>
+              </div>
+            </template>
           </div>
         </div>
       </div>
 
       <!-- 输入区域 -->
       <div class="chat-input-area">
-        <!-- System Prompt -->
-        <div v-if="activePanel === 'system'" style="margin-bottom: 10px; width: 100%; max-width: 800px;">
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-            <label class="form-label" style="margin: 0;">SYSTEM PROMPT</label>
-            <button class="btn-icon btn-sm" @click="activePanel = null" style="width: 20px; height: 20px; font-size: 10px;">✕</button>
+        <!-- 重测锚点快捷控制栏（免滚动直接重测与定位） -->
+        <div v-if="anchorInfo" class="anchor-quick-bar">
+          <div style="display: flex; align-items: center; gap: 8px; overflow: hidden; flex: 1;">
+            <span class="badge badge-primary" style="flex-shrink: 0;">🎯 重测锚点</span>
+            <span style="font-size: 12px; font-weight: 600; color: var(--text-color); flex-shrink: 0;">
+              {{ roleLabels[anchorInfo.role] || anchorInfo.role }}:
+            </span>
+            <span style="font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+              {{ anchorInfo.preview }}
+            </span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex-shrink: 0;">
+            <button
+              class="btn btn-secondary btn-sm"
+              style="padding: 3px 8px; font-size: 11px;"
+              @click="scrollToAnchorAll"
+              title="将所有模型列按内容匹配滚动定位到锚点消息"
+            >📍 定位到锚点</button>
+            <button
+              class="btn btn-secondary btn-sm"
+              style="padding: 3px 8px; font-size: 11px;"
+              @click="foldBeforeAnchorAll"
+              title="折叠各模型列在锚点之前的历史消息"
+            >⬆️ 折叠锚点前</button>
+            <button
+              class="btn btn-primary btn-sm"
+              style="padding: 3px 10px; font-size: 12px;"
+              :disabled="anyStreaming"
+              @click="regenerateFromAnchorAll"
+              title="所有已选模型同步从该锚点重新生成回复（保留后续消息）"
+            >⚡ 全模型从锚点重测</button>
+            <template v-if="selectedModelIds.length > 1">
+              <button
+                v-for="mId in selectedModelIds"
+                :key="mId"
+                class="btn btn-secondary btn-sm"
+                style="padding: 3px 8px; font-size: 11px;"
+                :disabled="chatStates[mId]?.streaming"
+                @click="regenerateFromAnchorSingle(mId)"
+                :title="`仅让 ${getModelName(mId)} 从锚点重新生成`"
+              >🔄 {{ getModelName(mId) }}</button>
+            </template>
+            <button
+              class="btn-icon btn-sm"
+              style="width: 22px; height: 22px; font-size: 11px;"
+              @click="anchorInfo = null"
+              title="取消锚点"
+            >✕</button>
+          </div>
+        </div>
+
+        <!-- System Prompt 底部面板（支持切换模型独立修改或一键同步） -->
+        <div v-if="activePanel === 'system'" style="margin-bottom: 10px; width: 100%; max-width: 860px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 12px; box-shadow: var(--shadow-md);">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; flex-wrap: wrap; gap: 8px;">
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+              <label class="form-label" style="margin: 0; margin-right: 4px;">📋 SYSTEM PROMPT:</label>
+              <button
+                class="btn btn-sm"
+                style="padding: 3px 10px; font-size: 11px;"
+                :class="systemPanelTarget === 'all' ? 'btn-primary' : 'btn-secondary'"
+                @click="systemPanelTarget = 'all'"
+              >🌐 全局 / 全部同步</button>
+              <button
+                v-for="mId in selectedModelIds"
+                :key="mId"
+                class="btn btn-sm"
+                style="padding: 3px 10px; font-size: 11px;"
+                :class="systemPanelTarget === mId ? 'btn-primary' : 'btn-secondary'"
+                @click="systemPanelTarget = mId"
+              >🤖 {{ getModelName(mId) }}</button>
+            </div>
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <button
+                v-if="systemPanelTarget !== 'all' && selectedModelIds.length > 1"
+                class="btn btn-secondary btn-sm"
+                style="padding: 3px 8px; font-size: 11px;"
+                @click="syncSystemPromptToAll(currentBottomSystemPrompt, systemPanelTarget)"
+                title="将当前正在编辑的模型提示词同步覆盖到所有模型"
+              >🔄 一键同步当前到所有模型</button>
+              <button class="btn-icon btn-sm" @click="activePanel = null" style="width: 22px; height: 22px; font-size: 11px;">✕</button>
+            </div>
           </div>
           <textarea
             class="form-textarea"
-            v-model="systemPrompt"
-            placeholder="输入系统提示词..."
-            @input="autoResize"
-            :ref="el => { if(el) setTimeout(() => autoResize(el), 50) }"
-            style="max-height: 400px; overflow-y: auto; resize: none; field-sizing: content; min-height: 60px;"
+            :value="currentBottomSystemPrompt"
+            @input="onBottomSystemInput($event.target.value)"
+            :placeholder="systemPanelTarget === 'all' ? '输入全局系统提示词（将实时同步给所有选中模型）...' : `正在独立编辑 ${getModelName(systemPanelTarget)} 的系统提示词...`"
+            style="max-height: 280px; overflow-y: auto; resize: vertical; min-height: 80px; font-size: 13px;"
           ></textarea>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 11px; color: var(--text-muted);">
+            <span v-if="systemPanelTarget === 'all'">💡 当前处于「全部同步」模式：输入内容会实时应用到所有已选模型。如需单独微调某模型，请点击上方对应模型按钮。</span>
+            <span v-else>💡 当前正在单独修改 <b>{{ getModelName(systemPanelTarget) }}</b> 的提示词，其他模型不受影响。</span>
+            <span>{{ currentBottomSystemPrompt.length }} 字符</span>
+          </div>
         </div>
+
         <!-- Variables -->
-        <div v-if="activePanel === 'variables'" style="margin-bottom: 10px; width: 100%; max-width: 800px;">
+        <div v-if="activePanel === 'variables'" style="margin-bottom: 10px; width: 100%; max-width: 860px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 12px; box-shadow: var(--shadow-md);">
           <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
             <label class="form-label" style="margin: 0;">变量 (VARIABLES) - JSON格式</label>
             <button class="btn-icon btn-sm" @click="activePanel = null" style="width: 20px; height: 20px; font-size: 10px;">✕</button>
@@ -269,13 +519,12 @@
             class="form-textarea"
             v-model="variablesStr"
             placeholder="输入 JSON 格式变量，例如: {&#34;name&#34;: &#34;世界&#34;}"
-            @input="autoResize"
-            :ref="el => { if(el) setTimeout(() => autoResize(el), 50) }"
-            style="font-family: monospace; max-height: 400px; overflow-y: auto; resize: none; field-sizing: content; min-height: 60px;"
+            style="font-family: monospace; max-height: 260px; overflow-y: auto; resize: vertical; min-height: 60px;"
           ></textarea>
         </div>
+
         <!-- Tools -->
-        <div v-if="activePanel === 'tools'" style="margin-bottom: 10px; width: 100%; max-width: 800px;">
+        <div v-if="activePanel === 'tools'" style="margin-bottom: 10px; width: 100%; max-width: 860px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 12px; box-shadow: var(--shadow-md);">
           <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
             <label class="form-label" style="margin: 0;">工具 (TOOLS) - JSON数组格式</label>
             <button class="btn-icon btn-sm" @click="activePanel = null" style="width: 20px; height: 20px; font-size: 10px;">✕</button>
@@ -284,18 +533,17 @@
             class="form-textarea"
             v-model="toolsStr"
             placeholder="输入 JSON 格式工具数组，例如: [{&#34;type&#34;: &#34;function&#34;, ...}]"
-            @input="autoResize"
-            :ref="el => { if(el) setTimeout(() => autoResize(el), 50) }"
-            style="font-family: monospace; max-height: 400px; overflow-y: auto; resize: none; field-sizing: content; min-height: 60px;"
+            style="font-family: monospace; max-height: 260px; overflow-y: auto; resize: vertical; min-height: 60px;"
           ></textarea>
         </div>
+
         <div class="chat-input-wrapper">
           <div style="display: flex; flex-direction: column; gap: 4px; padding-right: 8px; margin-right: 8px;">
             <button
               class="btn-icon"
               :class="{ 'btn-primary': activePanel === 'system' }"
               @click="togglePanel('system')"
-              title="设置 System Prompt"
+              title="设置 System Prompt（支持按模型独立切换或全局同步）"
               style="font-size: 14px;"
             >📋</button>
             <button
@@ -420,7 +668,7 @@
           <select class="form-input" v-model="loadDatasetForm.itemId">
             <option value="" disabled>请选择用例...</option>
             <option v-for="(item, idx) in datasetItemsForLoad" :key="item.id" :value="item.id">
-              #{{ idx + 1 }} {{ item.name || '未命名用例' }}
+              #{{ idx + 1 }} {{ item.name || '未命名用例' }} ({{ item.messages?.length || 0 }}条消息)
             </option>
           </select>
         </div>
@@ -549,6 +797,16 @@ const systemPrompt = ref('')
 const variablesStr = ref('')
 const toolsStr = ref('')
 const activePanel = ref(null) // 'system' | 'variables' | 'tools' | null
+const systemPanelTarget = ref('all') // 'all' | modelId
+
+// 同步滚动与折叠控制
+const syncScrollEnabled = ref(true)
+const activeScrollModelId = ref(null)
+let isProgrammaticScroll = false
+const globalFoldTools = ref(true)
+
+// 重测锚点信息
+const anchorInfo = ref(null) // { sourceModelId, sourceIdx, role, content, preview, prevUserContent, nextUserContent }
 
 function togglePanel(panel) {
   if (activePanel.value === panel) {
@@ -604,13 +862,16 @@ function renderTemplate(text, varsObj) {
 const roleLabels = { system: 'SYSTEM', user: 'USER', assistant: 'ASSISTANT', tool: 'TOOL' }
 
 // 每个模型的独立对话状态
-const chatStates = reactive({}) // { modelId: { messages: [], streaming: false, streamContent: '' } }
+const chatStates = reactive({})
 
 function ensureState(modelId) {
   if (!chatStates[modelId]) {
     const defaultModel = allModels.value.find(m => m.id === modelId)
     chatStates[modelId] = { 
       messages: [], 
+      systemPrompt: systemPrompt.value || '',
+      showSystemEditor: false,
+      collapsedBeforeIdx: 0,
       streaming: false, 
       streamContent: '',
       streamReasoningContent: '',
@@ -626,6 +887,549 @@ function ensureState(modelId) {
   return chatStates[modelId]
 }
 
+// ====== 独立与全局 System Prompt 管理 ======
+function getModelSystemPrompt(modelId) {
+  const state = ensureState(modelId)
+  const sysMsg = state.messages.find(m => m.role === 'system')
+  if (sysMsg !== undefined) {
+    return sysMsg.content || ''
+  }
+  return state.systemPrompt || ''
+}
+
+function setModelSystemPrompt(modelId, newContent) {
+  const state = ensureState(modelId)
+  state.systemPrompt = newContent
+  const sysIdx = state.messages.findIndex(m => m.role === 'system')
+  if (sysIdx !== -1) {
+    state.messages[sysIdx].content = newContent
+  } else if (state.messages.length > 0 && newContent.trim() !== '') {
+    state.messages.unshift({ role: 'system', content: newContent })
+    if (state.collapsedBeforeIdx > 0) {
+      state.collapsedBeforeIdx += 1
+    }
+    if (anchorInfo.value && anchorInfo.value.sourceModelId === modelId) {
+      anchorInfo.value.sourceIdx += 1
+    }
+  }
+}
+
+function onModelSystemInput(modelId, val) {
+  setModelSystemPrompt(modelId, val)
+}
+
+const currentBottomSystemPrompt = computed(() => {
+  if (systemPanelTarget.value === 'all') {
+    return systemPrompt.value
+  }
+  return getModelSystemPrompt(systemPanelTarget.value)
+})
+
+function onBottomSystemInput(val) {
+  if (systemPanelTarget.value === 'all') {
+    systemPrompt.value = val
+    for (const mId of selectedModelIds.value) {
+      setModelSystemPrompt(mId, val)
+    }
+  } else {
+    setModelSystemPrompt(systemPanelTarget.value, val)
+  }
+}
+
+function syncSystemPromptToAll(content, fromModelId = null) {
+  systemPrompt.value = content
+  for (const mId of selectedModelIds.value) {
+    setModelSystemPrompt(mId, content)
+  }
+  const fromName = fromModelId ? ` (${getModelName(fromModelId)})` : ''
+  showToast(`已将系统提示词${fromName}同步到所有模型`)
+}
+
+// ====== 工具调用、工具结果与思考过程折叠逻辑 ======
+function resolveToolName(messages, msg, idx) {
+  if (!msg) return ''
+  if (msg.name && msg.name !== '未知') return msg.name
+  if (!Array.isArray(messages)) return ''
+
+  // 1. 优先通过 tool_call_id 精确匹配前面 assistant 的 tool_calls
+  if (msg.tool_call_id) {
+    for (let i = (idx !== undefined ? idx - 1 : messages.length - 1); i >= 0; i--) {
+      const m = messages[i]
+      if (m && Array.isArray(m.tool_calls)) {
+        const matched = m.tool_calls.find(tc => tc && tc.id === msg.tool_call_id)
+        if (matched) {
+          const fnName = matched.function?.name || matched.name
+          if (fnName) return fnName
+        }
+      }
+    }
+  }
+
+  // 2. 若无 tool_call_id 或未匹配上，按顺序回溯紧邻的前一条含 tool_calls 的 assistant 消息
+  if (idx !== undefined) {
+    for (let i = idx - 1; i >= 0; i--) {
+      const m = messages[i]
+      if (!m) continue
+      if (m.role === 'tool') continue
+      if (Array.isArray(m.tool_calls) && m.tool_calls.length > 0) {
+        const toolOffset = idx - i - 1
+        const tc = m.tool_calls[toolOffset] || m.tool_calls[0]
+        const fnName = tc?.function?.name || tc?.name
+        if (fnName) return fnName
+      }
+      break
+    }
+  }
+
+  return ''
+}
+
+function formatSingleLinePreview(text, maxLen = 60) {
+  if (!text) return ''
+  const compact = String(text).replace(/\s+/g, ' ').trim()
+  return compact.length > maxLen ? compact.slice(0, maxLen) + '...' : compact
+}
+
+function isToolResultFolded(msg) {
+  if (msg._toolFolded !== undefined) return msg._toolFolded
+  if (!msg.content) return false
+  return globalFoldTools.value && (msg.content.length > 80 || msg.content.includes('\n'))
+}
+
+function isToolCallFolded(msg, tcIdx, tc) {
+  if (msg.isStreaming) return false
+  if (msg._tcFoldMap && msg._tcFoldMap[tcIdx] !== undefined) {
+    return msg._tcFoldMap[tcIdx]
+  }
+  const args = tc?.function?.arguments || ''
+  return globalFoldTools.value && (args.length > 90 || args.includes('\n'))
+}
+
+function toggleToolCallFold(msg, tcIdx) {
+  if (!msg._tcFoldMap) msg._tcFoldMap = {}
+  const tc = msg.tool_calls?.[tcIdx]
+  const current = isToolCallFolded(msg, tcIdx, tc)
+  msg._tcFoldMap[tcIdx] = !current
+}
+
+function isMsgPartFolded(msg, part) {
+  if (part === 'reasoning') {
+    if (msg.isStreaming && !msg.content) return false
+    if (msg._reasoningFolded !== undefined) return msg._reasoningFolded
+    return false
+  }
+  if (part === 'tool') {
+    return isToolResultFolded(msg)
+  }
+  return false
+}
+
+function toggleMsgFold(msg, part) {
+  if (part === 'reasoning') {
+    msg._reasoningFolded = !isMsgPartFolded(msg, 'reasoning')
+  } else if (part === 'tool') {
+    msg._toolFolded = !isToolResultFolded(msg)
+  }
+}
+
+function toggleAllToolsFold() {
+  globalFoldTools.value = !globalFoldTools.value
+  for (const mId of selectedModelIds.value) {
+    const msgs = ensureState(mId).messages
+    for (const m of msgs) {
+      delete m._toolFolded
+      delete m._tcFoldMap
+    }
+  }
+}
+
+// ====== 历史消息折叠（不删除消息） ======
+function getVisibleTurnNumber(modelId, idx) {
+  const msgs = getMessages(modelId)
+  let count = 0
+  for (let i = 0; i <= idx && i < msgs.length; i++) {
+    if (msgs[i].role !== 'system') count++
+  }
+  return count
+}
+
+function hasPriorVisibleMessages(modelId, idx) {
+  const state = ensureState(modelId)
+  const start = state.collapsedBeforeIdx || 0
+  for (let i = start; i < idx; i++) {
+    if (state.messages[i] && state.messages[i].role !== 'system') return true
+  }
+  return false
+}
+
+function getCollapsedCount(modelId) {
+  const state = ensureState(modelId)
+  const limit = state.collapsedBeforeIdx || 0
+  let count = 0
+  for (let i = 0; i < limit && i < state.messages.length; i++) {
+    if (state.messages[i].role !== 'system') count++
+  }
+  return count
+}
+
+function foldBeforeMessage(modelId, idx) {
+  ensureState(modelId).collapsedBeforeIdx = idx
+  if (syncScrollEnabled.value && selectedModelIds.value.length > 1) {
+    for (const otherId of selectedModelIds.value) {
+      if (otherId === modelId) continue
+      const matchIdx = findMatchingMessageIndex(modelId, idx, otherId)
+      if (matchIdx !== -1) {
+        ensureState(otherId).collapsedBeforeIdx = matchIdx
+      }
+    }
+  }
+}
+
+function unfoldHistory(modelId) {
+  ensureState(modelId).collapsedBeforeIdx = 0
+  if (syncScrollEnabled.value && selectedModelIds.value.length > 1) {
+    for (const otherId of selectedModelIds.value) {
+      ensureState(otherId).collapsedBeforeIdx = 0
+    }
+  }
+}
+
+function unfoldHistoryStep(modelId, stepCount = 4) {
+  const state = ensureState(modelId)
+  state.collapsedBeforeIdx = Math.max(0, (state.collapsedBeforeIdx || 0) - stepCount)
+}
+
+// ====== 基于消息内容的跨模型匹配、同步滚动与重测锚点 ======
+function getMsgSignature(msg) {
+  if (!msg) return ''
+  let parts = [msg.content || '']
+  if (msg.tool_calls && msg.tool_calls.length > 0) {
+    parts.push(msg.tool_calls.map(tc => `${tc.function?.name || ''}:${tc.function?.arguments || ''}`).join('|'))
+  }
+  if (msg.role === 'tool') {
+    parts.push(`${msg.name || ''}:${msg.tool_call_id || ''}`)
+  }
+  return parts.join(' ').replace(/\s+/g, ' ').trim()
+}
+
+function calcTextSimilarity(strA, strB) {
+  const a = (strA || '').trim()
+  const b = (strB || '').trim()
+  if (!a && !b) return 0.6
+  if (!a || !b) return 0
+  if (a === b) return 1.0
+  const shortStr = a.length <= b.length ? a : b
+  const longStr = a.length <= b.length ? b : a
+  if (longStr.includes(shortStr) && shortStr.length >= 4) {
+    return 0.85 + 0.14 * (shortStr.length / longStr.length)
+  }
+  // Bigram Dice 相似度（取前400字符防卡顿）
+  const s1 = a.slice(0, 400)
+  const s2 = b.slice(0, 400)
+  if (s1.length < 2 || s2.length < 2) return s1 === s2 ? 1 : 0
+  const bigrams1 = new Map()
+  for (let i = 0; i < s1.length - 1; i++) {
+    const bg = s1.slice(i, i + 2)
+    bigrams1.set(bg, (bigrams1.get(bg) || 0) + 1)
+  }
+  let intersection = 0
+  for (let i = 0; i < s2.length - 1; i++) {
+    const bg = s2.slice(i, i + 2)
+    const count = bigrams1.get(bg) || 0
+    if (count > 0) {
+      bigrams1.set(bg, count - 1)
+      intersection++
+    }
+  }
+  return (2.0 * intersection) / ((s1.length - 1) + (s2.length - 1))
+}
+
+function findNearestRoleMsgContent(messages, fromIdx, direction, targetRole = 'user') {
+  let i = fromIdx + direction
+  while (i >= 0 && i < messages.length) {
+    const m = messages[i]
+    if (m && m.role === targetRole && (m.content || '').trim()) {
+      return m.content.trim()
+    }
+    i += direction
+  }
+  return ''
+}
+
+function findMatchingMessageIndex(sourceModelId, sourceIdx, targetModelId) {
+  if (sourceModelId === targetModelId) return sourceIdx
+  const sourceMsgs = getMessages(sourceModelId)
+  const targetMsgs = getMessages(targetModelId)
+  const sourceMsg = sourceMsgs[sourceIdx]
+  if (!sourceMsg || targetMsgs.length === 0) return -1
+
+  const sourceSig = getMsgSignature(sourceMsg)
+  const prevUserSource = findNearestRoleMsgContent(sourceMsgs, sourceIdx, -1, 'user')
+  const nextUserSource = findNearestRoleMsgContent(sourceMsgs, sourceIdx, 1, 'user')
+  const sourceRelPos = sourceIdx / Math.max(1, sourceMsgs.length)
+
+  return findBestMatchInTarget(
+    {
+      role: sourceMsg.role,
+      sig: sourceSig,
+      prevUserContent: prevUserSource,
+      nextUserContent: nextUserSource,
+      relPos: sourceRelPos
+    },
+    targetMsgs
+  )
+}
+
+function findBestMatchInTarget(descriptor, targetMsgs) {
+  let bestIdx = -1
+  let bestScore = -1
+
+  for (let i = 0; i < targetMsgs.length; i++) {
+    const m = targetMsgs[i]
+    if (m.role === 'system') continue
+    if (m.role !== descriptor.role) continue
+
+    const targetSig = getMsgSignature(m)
+    const selfSim = calcTextSimilarity(descriptor.sig, targetSig)
+
+    const prevUserTarget = findNearestRoleMsgContent(targetMsgs, i, -1, 'user')
+    const nextUserTarget = findNearestRoleMsgContent(targetMsgs, i, 1, 'user')
+
+    let contextScore = 0
+    let contextWeight = 0
+    if (descriptor.prevUserContent || prevUserTarget) {
+      contextScore += calcTextSimilarity(descriptor.prevUserContent, prevUserTarget) * 35
+      contextWeight += 35
+    }
+    if (descriptor.nextUserContent || nextUserTarget) {
+      contextScore += calcTextSimilarity(descriptor.nextUserContent, nextUserTarget) * 20
+      contextWeight += 20
+    }
+
+    const targetRelPos = i / Math.max(1, targetMsgs.length)
+    const posPenalty = Math.abs((descriptor.relPos ?? 0.5) - targetRelPos) * 8
+
+    // 若是 assistant 回复，不同模型生成内容可能不同，更依赖前后 user 上下文匹配
+    const selfWeight = descriptor.role === 'assistant' ? 45 : 65
+    const totalScore = selfSim * selfWeight + (contextWeight > 0 ? contextScore : 20) - posPenalty
+
+    if (totalScore > bestScore) {
+      bestScore = totalScore
+      bestIdx = i
+    }
+  }
+
+  return bestIdx
+}
+
+function onColumnScroll(modelId, event) {
+  if (!syncScrollEnabled.value || isProgrammaticScroll) return
+  if (activeScrollModelId.value && activeScrollModelId.value !== modelId) return
+  if (selectedModelIds.value.length <= 1) return
+
+  const container = event.target
+  if (!container) return
+
+  // 判断是否滚到顶部或底部
+  const isAtTop = container.scrollTop <= 8
+  const isAtBottom = container.scrollHeight - container.scrollTop - container.clientHeight <= 12
+
+  const msgEls = container.querySelectorAll('[data-msg-idx]')
+  if (msgEls.length === 0) return
+
+  // 寻找当前视口顶部基准线处的消息元素
+  const containerScrollTop = container.scrollTop
+  let anchorEl = msgEls[0]
+  for (const el of msgEls) {
+    if (el.offsetTop + el.offsetHeight > containerScrollTop + 24) {
+      anchorEl = el
+      break
+    }
+  }
+
+  const sourceIdx = Number(anchorEl.dataset.msgIdx)
+  const offsetWithinMsg = containerScrollTop - anchorEl.offsetTop
+  const offsetRatio = offsetWithinMsg / Math.max(1, anchorEl.offsetHeight)
+
+  isProgrammaticScroll = true
+  for (const otherId of selectedModelIds.value) {
+    if (otherId === modelId) continue
+    const otherContainer = msgRefs[otherId]
+    if (!otherContainer) continue
+
+    if (isAtTop) {
+      otherContainer.scrollTop = 0
+      continue
+    }
+    if (isAtBottom) {
+      otherContainer.scrollTop = otherContainer.scrollHeight
+      continue
+    }
+
+    const targetIdx = findMatchingMessageIndex(modelId, sourceIdx, otherId)
+    if (targetIdx !== -1) {
+      const targetEl = otherContainer.querySelector(`[data-msg-idx="${targetIdx}"]`)
+      if (targetEl) {
+        otherContainer.scrollTop = targetEl.offsetTop + offsetRatio * targetEl.offsetHeight
+      }
+    }
+  }
+  requestAnimationFrame(() => {
+    isProgrammaticScroll = false
+  })
+}
+
+function alignOtherColumnsToMessage(sourceModelId, sourceIdx, showToastMsg = false) {
+  const sourceContainer = msgRefs[sourceModelId]
+  const sourceEl = sourceContainer?.querySelector(`[data-msg-idx="${sourceIdx}"]`)
+  const targetOffsetInViewport = sourceEl && sourceContainer
+    ? Math.max(16, Math.min(120, sourceEl.offsetTop - sourceContainer.scrollTop))
+    : 32
+
+  isProgrammaticScroll = true
+  for (const mId of selectedModelIds.value) {
+    const matchIdx = mId === sourceModelId ? sourceIdx : findMatchingMessageIndex(sourceModelId, sourceIdx, mId)
+    if (matchIdx === -1) continue
+    const state = ensureState(mId)
+    if (state.collapsedBeforeIdx > matchIdx) {
+      state.collapsedBeforeIdx = matchIdx
+    }
+    nextTick(() => {
+      const container = msgRefs[mId]
+      const el = container?.querySelector(`[data-msg-idx="${matchIdx}"]`)
+      if (container && el) {
+        container.scrollTo({
+          top: Math.max(0, el.offsetTop - targetOffsetInViewport),
+          behavior: 'smooth'
+        })
+      }
+    })
+  }
+  setTimeout(() => {
+    isProgrammaticScroll = false
+  }, 400)
+  if (showToastMsg) {
+    showToast('已按消息内容将各模型列同步对齐')
+  }
+}
+
+// ====== 重测锚点管理 ======
+function setAnchorMessage(modelId, idx, silent = false) {
+  const msgs = getMessages(modelId)
+  const msg = msgs[idx]
+  if (!msg) return
+
+  if (!silent && isMessageAnchor(modelId, idx)) {
+    anchorInfo.value = null
+    return
+  }
+
+  const sig = getMsgSignature(msg)
+  anchorInfo.value = {
+    sourceModelId: modelId,
+    sourceIdx: idx,
+    role: msg.role,
+    sig,
+    preview: formatSingleLinePreview(msg.content || sig, 55),
+    prevUserContent: findNearestRoleMsgContent(msgs, idx, -1, 'user'),
+    nextUserContent: findNearestRoleMsgContent(msgs, idx, 1, 'user'),
+    relPos: idx / Math.max(1, msgs.length)
+  }
+
+  if (!silent) {
+    alignOtherColumnsToMessage(modelId, idx, false)
+    showToast('🎯 已设为重测锚点，修改提示词后可在底部直接一键重测')
+  }
+}
+
+function getAnchorIndexForModel(modelId) {
+  if (!anchorInfo.value) return -1
+  const msgs = getMessages(modelId)
+  if (anchorInfo.value.sourceModelId === modelId && msgs[anchorInfo.value.sourceIdx]?.role === anchorInfo.value.role) {
+    const currentSig = getMsgSignature(msgs[anchorInfo.value.sourceIdx])
+    if (calcTextSimilarity(currentSig, anchorInfo.value.sig) >= 0.5 || anchorInfo.value.role === 'assistant') {
+      return anchorInfo.value.sourceIdx
+    }
+  }
+  return findBestMatchInTarget(anchorInfo.value, msgs)
+}
+
+function isMessageAnchor(modelId, idx) {
+  if (!anchorInfo.value) return false
+  return getAnchorIndexForModel(modelId) === idx
+}
+
+function scrollToAnchorAll() {
+  if (!anchorInfo.value) return
+  isProgrammaticScroll = true
+  for (const mId of selectedModelIds.value) {
+    const idx = getAnchorIndexForModel(mId)
+    if (idx === -1) continue
+    const state = ensureState(mId)
+    if (state.collapsedBeforeIdx > idx) {
+      state.collapsedBeforeIdx = idx
+    }
+    nextTick(() => {
+      const container = msgRefs[mId]
+      const el = container?.querySelector(`[data-msg-idx="${idx}"]`)
+      if (container && el) {
+        container.scrollTo({
+          top: Math.max(0, el.offsetTop - 36),
+          behavior: 'smooth'
+        })
+      }
+    })
+  }
+  setTimeout(() => {
+    isProgrammaticScroll = false
+  }, 450)
+}
+
+function foldBeforeAnchorAll() {
+  if (!anchorInfo.value) return
+  for (const mId of selectedModelIds.value) {
+    const idx = getAnchorIndexForModel(mId)
+    if (idx > 0) {
+      ensureState(mId).collapsedBeforeIdx = idx
+    }
+  }
+  scrollToAnchorAll()
+}
+
+async function regenerateFromAnchorAll() {
+  if (!anchorInfo.value) return
+  scrollToAnchorAll()
+  const tasks = []
+  for (const mId of selectedModelIds.value) {
+    const idx = getAnchorIndexForModel(mId)
+    if (idx !== -1) {
+      tasks.push(regenerateFrom(mId, idx, false))
+    }
+  }
+  await Promise.all(tasks)
+}
+
+async function regenerateFromAnchorSingle(modelId) {
+  if (!anchorInfo.value) return
+  const idx = getAnchorIndexForModel(modelId)
+  if (idx === -1) {
+    showToast(`在 ${getModelName(modelId)} 中未找到匹配的锚点消息`, 'warning')
+    return
+  }
+  const state = ensureState(modelId)
+  if (state.collapsedBeforeIdx > idx) {
+    state.collapsedBeforeIdx = idx
+  }
+  nextTick(() => {
+    const container = msgRefs[modelId]
+    const el = container?.querySelector(`[data-msg-idx="${idx}"]`)
+    if (container && el) {
+      container.scrollTo({ top: Math.max(0, el.offsetTop - 36), behavior: 'smooth' })
+    }
+  })
+  await regenerateFrom(modelId, idx, false)
+}
+
 function addToolResponseTemplate(modelId, msg) {
   const state = ensureState(modelId)
   if (!msg.tool_calls || msg.tool_calls.length === 0) return
@@ -635,16 +1439,14 @@ function addToolResponseTemplate(modelId, msg) {
       role: 'tool',
       tool_call_id: tc.id,
       name: tc.function?.name,
-      content: '{\n  "result": "success"\n}'
+      content: '{\n  "result": "success"\n}',
+      _toolFolded: false
     })
   }
   scrollToBottom(modelId)
 }
 
 function getMessages(modelId) { return ensureState(modelId).messages }
-function isStreaming(modelId) { return ensureState(modelId).streaming }
-function getStreamingContent(modelId) { return ensureState(modelId).streamContent }
-function getStreamingReasoningContent(modelId) { return ensureState(modelId).streamReasoningContent }
 
 const anyStreaming = computed(() => {
   return selectedModelIds.value.some(id => chatStates[id]?.streaming)
@@ -700,7 +1502,6 @@ function toggleUnifiedThinking() {
   const newVal = !unifiedConfig.thinking
   unifiedConfig.thinking = newVal
 
-  // 检查所有选中模型的兼容性
   const warnings = new Set()
   for (const modelId of selectedModelIds.value) {
     const w = getThinkingWarning(modelId, newVal)
@@ -732,7 +1533,13 @@ function setMsgRef(modelId, el) {
 function scrollToBottom(modelId) {
   nextTick(() => {
     const el = msgRefs[modelId]
-    if (el) el.scrollTop = el.scrollHeight
+    if (el) {
+      isProgrammaticScroll = true
+      el.scrollTop = el.scrollHeight
+      requestAnimationFrame(() => {
+        isProgrammaticScroll = false
+      })
+    }
   })
 }
 
@@ -743,20 +1550,17 @@ async function sendMessage() {
 
   userInput.value = ''
 
-  // 为每个选中的模型发送
   for (const modelId of selectedModelIds.value) {
     const state = ensureState(modelId)
+    const modelSysPrompt = getModelSystemPrompt(modelId).trim()
 
-    // 如果是第一条消息且有 system prompt，先添加
-    if (state.messages.length === 0 && systemPrompt.value.trim()) {
-      state.messages.push({ role: 'system', content: systemPrompt.value.trim() })
+    if (state.messages.length === 0 && modelSysPrompt) {
+      state.messages.push({ role: 'system', content: modelSysPrompt })
     }
 
-    // 添加用户消息
     state.messages.push({ role: 'user', content: text })
     scrollToBottom(modelId)
 
-    // 发起流式请求
     streamResponse(modelId)
   }
 }
@@ -764,11 +1568,19 @@ async function sendMessage() {
 async function streamResponse(modelId, targetIndex = null) {
   const state = ensureState(modelId)
   const varsObj = parseVariables()
-  if (varsObj === null) return // JSON 格式错误，终止发送
+  if (varsObj === null) return
   
   const toolsArr = parseTools()
-  if (toolsArr === false) return // JSON 格式错误，终止发送
+  if (toolsArr === false) return
   
+  // 确保模型独立设置的 systemPrompt 已同步到 messages
+  const modelSysPrompt = getModelSystemPrompt(modelId).trim()
+  const existingSysIdx = state.messages.findIndex(m => m.role === 'system')
+  if (existingSysIdx === -1 && modelSysPrompt) {
+    state.messages.unshift({ role: 'system', content: modelSysPrompt })
+    if (targetIndex !== null) targetIndex += 1
+  }
+
   let contextMessages = state.messages;
   
   if (targetIndex === null) {
@@ -790,14 +1602,17 @@ async function streamResponse(modelId, targetIndex = null) {
   state.abortController = controller
   state.streaming = true
 
-  const messages = contextMessages.map(m => ({ 
-    role: m.role, 
-    content: m.content !== undefined && m.content !== null ? renderTemplate(m.content, varsObj) : '',
-    reasoning_content: m.reasoning_content || undefined,
-    tool_calls: m.tool_calls || undefined,
-    tool_call_id: m.tool_call_id || undefined,
-    name: m.name || undefined
-  }))
+  // 过滤掉内容为空的 system 消息
+  const messages = contextMessages
+    .filter(m => !(m.role === 'system' && (!m.content || !m.content.trim())))
+    .map(m => ({ 
+      role: m.role, 
+      content: m.content !== undefined && m.content !== null ? renderTemplate(m.content, varsObj) : '',
+      reasoning_content: m.reasoning_content || undefined,
+      tool_calls: m.tool_calls || undefined,
+      tool_call_id: m.tool_call_id || undefined,
+      name: m.name || undefined
+    }))
 
   const configSource = useUnifiedConfig.value ? unifiedConfig : state.config;
 
@@ -922,16 +1737,23 @@ function saveEditMessage() {
   const msg = ensureState(modelId).messages[index]
   msg.content = content
   if (msg.role === 'assistant') {
-      msg.reasoning_content = reasoning_content
+    msg.reasoning_content = reasoning_content
+  }
+  if (msg.role === 'system') {
+    ensureState(modelId).systemPrompt = content
   }
   editingMsg.value = null
 }
 
-// 重新生成
-async function regenerateFrom(modelId, index) {
+// 重新生成（保持原有逻辑，不删除后续消息，同时自动记录为重测锚点方便二次重测）
+async function regenerateFrom(modelId, index, recordAnchor = false) {
   const state = ensureState(modelId)
   if (index < 0 || index >= state.messages.length) return;
   
+  if (recordAnchor) {
+    setAnchorMessage(modelId, index, true)
+  }
+
   let assistantIndex = index;
   if (state.messages[index].role !== 'assistant') {
     assistantIndex = index + 1;
@@ -964,11 +1786,14 @@ function deleteTestMessage(modelId, index) {
 
 // 清空对话
 function clearAll() {
+  anchorInfo.value = null
   for (const modelId of selectedModelIds.value) {
     stopGeneration(modelId)
-    ensureState(modelId).messages = []
-    ensureState(modelId).streaming = false
-    ensureState(modelId).streamContent = ''
+    const state = ensureState(modelId)
+    state.messages = []
+    state.collapsedBeforeIdx = 0
+    state.streaming = false
+    state.streamContent = ''
   }
 }
 
@@ -1016,12 +1841,14 @@ async function confirmSaveHistory() {
       const convName = selectedModelIds.value.length > 1 
         ? `${saveHistoryForm.value.name} - ${getModelName(modelId)}`
         : saveHistoryForm.value.name
+      
+      const modelSysPrompt = getModelSystemPrompt(modelId).trim() || systemPrompt.value.trim()
         
       await api.saveConversation({
         name: convName,
         model_id: modelId,
         messages: state.messages.map(m => ({ role: m.role, content: m.content, reasoning_content: m.reasoning_content, tool_calls: m.tool_calls, tool_call_id: m.tool_call_id, name: m.name })),
-        system_prompt: systemPrompt.value.trim(),
+        system_prompt: modelSysPrompt,
         tools: toolsStr.value.trim()
       })
       
@@ -1032,7 +1859,7 @@ async function confirmSaveHistory() {
           messages: state.messages.map(m => ({ role: m.role, content: m.content, reasoning_content: m.reasoning_content, tool_calls: m.tool_calls, tool_call_id: m.tool_call_id, name: m.name })),
           expected_answer: "",
           variables: parseVariables() || {},
-          system_prompt: systemPrompt.value.trim(),
+          system_prompt: modelSysPrompt,
           tools: toolsStr.value.trim()
         })
       }
@@ -1065,18 +1892,20 @@ async function openSaveToDataset(modelId) {
 
 async function confirmSaveToDataset() {
   if (!saveDatasetForm.value.datasetId) return showToast('请选择数据集', 'error')
-  const state = ensureState(saveDatasetForm.value.modelId)
+  const targetModelId = saveDatasetForm.value.modelId
+  const state = ensureState(targetModelId)
   if (state.messages.length === 0) return showToast('当前对话为空', 'error')
 
   let msgs = [...state.messages]
   let expected = ''
   
-  // 提取纯文本内容，去掉 stats 等附加信息
   msgs = msgs.map(m => ({ role: m.role, content: m.content, reasoning_content: m.reasoning_content, tool_calls: m.tool_calls, tool_call_id: m.tool_call_id, name: m.name }))
 
   if (saveDatasetForm.value.useLastAsExpected && msgs[msgs.length - 1].role === 'assistant') {
     expected = msgs.pop().content
   }
+
+  const modelSysPrompt = getModelSystemPrompt(targetModelId).trim() || systemPrompt.value.trim()
 
   try {
     await api.createDatasetItem(saveDatasetForm.value.datasetId, {
@@ -1084,8 +1913,8 @@ async function confirmSaveToDataset() {
       description: saveDatasetForm.value.description,
       messages: msgs,
       expected_answer: expected,
-      variables: {},
-      system_prompt: systemPrompt.value.trim(),
+      variables: parseVariables() || {},
+      system_prompt: modelSysPrompt,
       tools: toolsStr.value.trim()
     })
     showToast('成功保存到数据集！')
@@ -1122,34 +1951,60 @@ async function onLoadDatasetChange() {
   }
 }
 
+function loadDatasetItemIntoChat(item, options = { loadSystem: true, loadTools: true }) {
+  if (!item) return
+  if (selectedModelIds.value.length === 0 && allModels.value.length > 0) {
+    selectedModelIds.value = [allModels.value[0].id]
+  }
+  if (selectedModelIds.value.length === 0) {
+    showToast('请先选择要测试的模型', 'error')
+    return false
+  }
+
+  variablesStr.value = JSON.stringify(item.variables || {}, null, 2)
+  if (item.variables && Object.keys(item.variables).length > 0) {
+    activePanel.value = 'variables'
+  }
+
+  const sysFromMsg = item.messages?.find(m => m.role === 'system')?.content || ''
+  const finalSys = item.system_prompt || sysFromMsg
+
+  if (options.loadSystem && finalSys) {
+    systemPrompt.value = finalSys
+  }
+  if (options.loadTools && item.tools) {
+    toolsStr.value = typeof item.tools === 'string' ? item.tools : JSON.stringify(item.tools, null, 2)
+  }
+
+  applyImportMessages(item.messages || [], options.loadSystem ? finalSys : undefined)
+  anchorInfo.value = null
+  return true
+}
+
 function confirmLoadDatasetItem() {
   const item = datasetItemsForLoad.value.find(i => i.id === loadDatasetForm.value.itemId)
   if (!item) return showToast('请选择用例', 'error')
-  if (selectedModelIds.value.length === 0) return showToast('请先选择要测试的模型', 'error')
+  if (loadDatasetItemIntoChat(item, {
+    loadSystem: loadDatasetForm.value.loadSystem,
+    loadTools: loadDatasetForm.value.loadTools
+  })) {
+    showLoadDatasetModal.value = false
+    showToast('载入成功！')
+  }
+}
 
-  // 回填 variables
-  variablesStr.value = JSON.stringify(item.variables, null, 2)
-  if (Object.keys(item.variables).length > 0) activePanel.value = 'variables'
-  
-  // 回填 system prompt 和 tools
-  if (loadDatasetForm.value.loadSystem && item.system_prompt) {
-    systemPrompt.value = item.system_prompt
-    activePanel.value = 'system'
+function checkPendingDatasetItemLoad() {
+  const raw = sessionStorage.getItem('pending_load_dataset_item')
+  if (!raw) return
+  sessionStorage.removeItem('pending_load_dataset_item')
+  try {
+    const item = JSON.parse(raw)
+    if (loadDatasetItemIntoChat(item, { loadSystem: true, loadTools: true })) {
+      showToast(`已从数据集载入用例：${item.name || '未命名用例'}`)
+    }
+  } catch (e) {
+    console.error(e)
   }
-  if (loadDatasetForm.value.loadTools && item.tools) {
-    toolsStr.value = item.tools
-    activePanel.value = 'tools'
-  }
-  
-  // 给每一个选中的模型同步 messages
-  for (const modelId of selectedModelIds.value) {
-    const state = ensureState(modelId)
-    // 深拷贝 messages
-    state.messages = JSON.parse(JSON.stringify(item.messages))
-  }
-  
-  showLoadDatasetModal.value = false
-  showToast('载入成功！')
 }
 
 // ====== 从文本载入逻辑 ======
@@ -1221,17 +2076,35 @@ function extractLLMPayload(text) {
 
 function applyImportMessages(messagesToLoad, sysPrompt) {
   let finalMessages = JSON.parse(JSON.stringify(messagesToLoad))
-  // 如果没有带入新的 system 并且当前有 system prompt
-  if (finalMessages.length > 0 && finalMessages[0].role !== 'system') {
-    const currentSys = sysPrompt !== undefined ? sysPrompt : systemPrompt.value;
-    if (currentSys && currentSys.trim()) {
-      finalMessages.unshift({ role: 'system', content: currentSys.trim() })
+  const currentSys = sysPrompt !== undefined ? sysPrompt : systemPrompt.value
+  const existingSysIdx = finalMessages.findIndex(m => m.role === 'system')
+
+  if (existingSysIdx === -1 && currentSys && currentSys.trim()) {
+    finalMessages.unshift({ role: 'system', content: currentSys.trim() })
+  } else if (existingSysIdx !== -1 && sysPrompt !== undefined && sysPrompt.trim()) {
+    finalMessages[existingSysIdx].content = sysPrompt.trim()
+  }
+
+  // 自动根据前文 assistant.tool_calls 关联补全 tool 消息缺失的 name 字段
+  for (let i = 0; i < finalMessages.length; i++) {
+    const m = finalMessages[i]
+    if (m && m.role === 'tool' && !m.name) {
+      const resolved = resolveToolName(finalMessages, m, i)
+      if (resolved) m.name = resolved
     }
   }
 
+  const resolvedSys = finalMessages.find(m => m.role === 'system')?.content || currentSys || ''
+  if (resolvedSys) {
+    systemPrompt.value = resolvedSys
+  }
+
+  anchorInfo.value = null
   for (const modelId of selectedModelIds.value) {
     const state = ensureState(modelId)
     state.messages = JSON.parse(JSON.stringify(finalMessages))
+    state.systemPrompt = resolvedSys
+    state.collapsedBeforeIdx = 0
   }
 }
 
@@ -1281,7 +2154,6 @@ function confirmLoadText() {
 
   const text = loadTextContent.value.trim()
 
-  // 尝试提取大模型 payload
   const payload = extractLLMPayload(text)
   if (payload) {
     const data = { checks: {}, messages: [] }
@@ -1332,7 +2204,6 @@ function confirmLoadText() {
 
   let parsedMessages = []
   
-  // 首先尝试作为 JSON 解析
   if (text.startsWith('[') && text.endsWith(']')) {
     try {
       parsedMessages = JSON.parse(text)
@@ -1340,7 +2211,6 @@ function confirmLoadText() {
       return showToast('JSON 解析失败', 'error')
     }
   } else {
-    // 按行解析文本
     const lines = text.split('\n')
     let currentSection = null
     for (const line of lines) {
@@ -1349,7 +2219,7 @@ function confirmLoadText() {
         continue
       } else if (line.startsWith('--- 完整对话记录 ---')) {
         currentSection = 'full_record'
-        parsedMessages = [] // 如果同时包含，优先采纳完整对话，清空前面的记录
+        parsedMessages = []
         continue
       } else if (line.startsWith('_end_')) {
         if (currentSection === 'user_only') currentSection = null
@@ -1391,9 +2261,12 @@ const syncHistoryForm = ref({ targetModelId: '', sourceModelId: '' })
 const syncSourceCandidates = ref([])
 
 watch(() => [...selectedModelIds.value], (newVal, oldVal) => {
+  if (systemPanelTarget.value !== 'all' && !newVal.includes(systemPanelTarget.value)) {
+    systemPanelTarget.value = 'all'
+  }
+
   const added = newVal.find(id => !oldVal.includes(id))
   if (added) {
-    // 检查其他旧选中的模型是否有聊天记录
     const activeWithHistory = oldVal
       .map(id => ({ id, name: getModelName(id), msgCount: ensureState(id).messages.length }))
       .filter(m => m.msgCount > 0)
@@ -1414,8 +2287,11 @@ function confirmSyncHistory() {
   const sourceId = syncHistoryForm.value.sourceModelId
   if (!targetId || !sourceId) return
   
-  const sourceMsgs = ensureState(sourceId).messages
-  ensureState(targetId).messages = JSON.parse(JSON.stringify(sourceMsgs))
+  const sourceState = ensureState(sourceId)
+  const targetState = ensureState(targetId)
+  targetState.messages = JSON.parse(JSON.stringify(sourceState.messages))
+  targetState.systemPrompt = getModelSystemPrompt(sourceId)
+  targetState.collapsedBeforeIdx = sourceState.collapsedBeforeIdx || 0
   
   showSyncHistoryModal.value = false
   showToast('同步成功！')
@@ -1425,6 +2301,7 @@ function confirmSyncHistory() {
 async function loadModels() {
   try {
     allModels.value = await api.getModels()
+    checkPendingDatasetItemLoad()
   } catch (e) {
     console.error(e)
   }
