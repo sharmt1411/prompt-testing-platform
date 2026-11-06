@@ -573,6 +573,7 @@ html, body {
   min-width: 350px;
   overflow: hidden;
   border-right: 1px solid var(--border-color);
+  position: relative;
 }
 .chat-column:last-child {
   border-right: none;
@@ -601,6 +602,7 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  position: relative;
 }
 
 .chat-message {
@@ -729,13 +731,37 @@ html, body {
 }
 
 .chat-input-area {
-  padding: 0 24px 24px;
-  background: linear-gradient(to top, var(--bg-primary) 60%, transparent);
+  padding: 6px 24px 18px;
+  background: transparent;
   position: relative;
-  z-index: 10;
+  z-index: 30;
   display: flex;
   flex-direction: column;
   align-items: center;
+}
+
+/* 底部悬浮弹出面板（不推挤对话列表，两侧不留白底） */
+.floating-input-panel {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 24px;
+  right: 24px;
+  max-width: 1160px;
+  margin: 0 auto;
+  background: var(--bg-card);
+  border: 1.5px solid var(--primary);
+  border-radius: var(--radius-lg);
+  padding: 14px 16px;
+  box-shadow: 0 -6px 28px rgba(0, 0, 0, 0.16), var(--shadow-lg);
+  z-index: 50;
+  max-height: 78vh;
+  display: flex;
+  flex-direction: column;
+  animation: slideUp var(--transition-fast);
+}
+
+.floating-input-panel.full-width {
+  max-width: none;
 }
 
 .chat-input-wrapper {
@@ -950,6 +976,8 @@ input[type="range"]::-webkit-slider-thumb {
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border-color);
   flex-shrink: 0;
+  position: relative;
+  z-index: 25;
 }
 
 .sticky-system-header {
@@ -976,9 +1004,16 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 .sticky-system-body {
-  padding: 8px 14px 10px;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 35;
+  padding: 10px 14px;
   border-top: 1px dashed var(--border-color);
-  background: var(--bg-primary);
+  border-bottom: 2px solid var(--primary);
+  background: var(--bg-card);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
 }
 
 /* ---- 折叠历史消息提示条 ---- */
@@ -1049,11 +1084,10 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 .collapsible-body {
-  padding: 8px 10px;
+  padding: 10px 12px;
   border-top: 1px solid var(--border-color);
   white-space: pre-wrap;
-  max-height: 240px;
-  overflow-y: auto;
+  word-break: break-word;
 }
 
 .tool-call-card,
@@ -1100,8 +1134,6 @@ input[type="range"]::-webkit-slider-thumb {
   white-space: pre-wrap;
   word-break: break-word;
   border-top: 1px solid var(--border-color);
-  max-height: 260px;
-  overflow-y: auto;
   background: var(--bg-primary);
 }
 

@@ -250,7 +250,7 @@
                           <span>💭 思考过程 ({{ msg.reasoning_content.length }} 字)</span>
                           <span style="font-size: 11px; color: var(--primary);">{{ isSubSectionOpen(item.id, `reason-${mIdx}`) ? '收起 ▲' : '展开 ▼' }}</span>
                         </div>
-                        <div v-if="isSubSectionOpen(item.id, `reason-${mIdx}`)" style="margin-top: 4px; white-space: pre-wrap; max-height: 200px; overflow-y: auto;">
+                        <div v-if="isSubSectionOpen(item.id, `reason-${mIdx}`)" style="margin-top: 4px; white-space: pre-wrap;">
                           {{ msg.reasoning_content }}
                         </div>
                       </div>
@@ -260,7 +260,7 @@
                         <div v-if="isDatasetMsgFolded(item.id, mIdx, msg)" class="compact-msg-text" style="font-size: 12.5px; color: var(--text-secondary); cursor: pointer;" @click="toggleDatasetMsgFold(item.id, mIdx, msg)">
                           {{ formatSingleLine(msg.content, 140) }}
                         </div>
-                        <div v-else style="font-size: 12.5px; white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow-y: auto;" :style="msg.role === 'tool' ? 'font-family: monospace; background: var(--bg-tertiary); padding: 8px; border-radius: 4px;' : ''">
+                        <div v-else style="font-size: 12.5px; white-space: pre-wrap; word-break: break-word;" :style="msg.role === 'tool' ? 'font-family: monospace; background: var(--bg-tertiary); padding: 8px; border-radius: 4px;' : ''">
                           {{ msg.content }}
                         </div>
                       </div>
@@ -283,7 +283,7 @@
                               {{ isSubSectionOpen(item.id, `tc-${mIdx}-${tcIdx}`) ? '收起 ▲' : '参数 ▼' }}
                             </span>
                           </div>
-                          <div v-if="isSubSectionOpen(item.id, `tc-${mIdx}-${tcIdx}`)" style="margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border-color); font-family: monospace; font-size: 11.5px; white-space: pre-wrap; max-height: 200px; overflow-y: auto; color: var(--text-secondary);">
+                          <div v-if="isSubSectionOpen(item.id, `tc-${mIdx}-${tcIdx}`)" style="margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border-color); font-family: monospace; font-size: 11.5px; white-space: pre-wrap; color: var(--text-secondary);">
                             {{ tc.function?.arguments }}
                           </div>
                         </div>
@@ -324,7 +324,7 @@
 
     <!-- 创建/编辑测试记录弹窗 -->
     <div v-if="showItemModal" class="modal-overlay">
-      <div class="modal" style="width: 760px; max-width: 92vw;">
+      <div class="modal" style="width: 960px; max-width: 94vw;">
         <h3 style="margin-top: 0;">{{ editingItem ? '编辑' : '添加' }}测试记录</h3>
         
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
@@ -340,7 +340,7 @@
 
         <div class="form-group">
           <label class="form-label">系统提示词 (System Prompt) - 选填</label>
-          <textarea class="form-textarea" v-model="itemForm.system_prompt" rows="3" style="font-size: 12.5px;" placeholder="选填，独立保存的 System Prompt"></textarea>
+          <textarea class="form-textarea" v-model="itemForm.system_prompt" rows="6" style="font-size: 13px; min-height: 150px; resize: vertical;" placeholder="选填，独立保存的 System Prompt（可拖拽右下角放大编辑框）"></textarea>
         </div>
 
         <div class="form-group">
@@ -348,7 +348,7 @@
             Messages (JSON 格式数组)
             <span style="font-size: 12px; color: var(--text-muted); font-weight: normal; margin-left: 8px;">可以使用 &#123;&#123;变量名&#125;&#125; 占位符</span>
           </label>
-          <textarea class="form-textarea" v-model="itemForm.messagesStr" rows="7" style="font-family: monospace; font-size: 12.5px;" placeholder='[&#10;  {"role": "user", "content": "你好，{{name}}！"}&#10;]'></textarea>
+          <textarea class="form-textarea" v-model="itemForm.messagesStr" rows="9" style="font-family: monospace; font-size: 12.5px; min-height: 180px; resize: vertical;" placeholder='[&#10;  {"role": "user", "content": "你好，{{name}}！"}&#10;]'></textarea>
         </div>
         
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
@@ -863,18 +863,17 @@ function formatJSON(obj) {
   background: var(--bg-tertiary);
 }
 .meta-fold-body {
-  padding: 10px 12px;
-  font-size: 12px;
+  padding: 12px 14px;
+  font-size: 12.5px;
+  line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
-  max-height: 220px;
-  overflow-y: auto;
   border-top: 1px solid var(--border-color);
   color: var(--text-primary);
 }
 
 .dataset-messages-container {
-  max-height: 460px;
+  max-height: 620px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;

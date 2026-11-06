@@ -143,25 +143,25 @@
                 <span class="sticky-system-preview" v-if="getModelSystemPrompt(modelId)">
                   {{ getModelSystemPrompt(modelId) }}
                 </span>
-                <span v-else style="font-size: 12px; color: var(--text-muted); font-style: italic;">未设置系统提示词（点击编辑）</span>
+                <span v-else style="font-size: 12px; color: var(--text-muted); font-style: italic;">未设置系统提示词（点击展开编辑）</span>
               </div>
               <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;" @click.stop>
                 <span v-if="getModelSystemPrompt(modelId)" style="font-size: 11px; color: var(--text-muted);">
                   {{ getModelSystemPrompt(modelId).length }}字
                 </span>
                 <button
-                  v-if="selectedModelIds.length > 1 && getModelSystemPrompt(modelId)"
                   class="btn btn-secondary btn-sm"
                   style="padding: 2px 6px; font-size: 11px;"
                   @click="syncSystemPromptToAll(getModelSystemPrompt(modelId), modelId)"
-                  title="将当前模型的 System Prompt 同步覆盖到所有模型"
+                  title="将当前模型的 System Prompt 同步覆盖到全局及所有模型"
                 >🔄 同步到全部</button>
                 <button
-                  class="btn btn-secondary btn-sm"
-                  style="padding: 2px 6px; font-size: 11px;"
+                  class="btn btn-sm"
+                  :class="ensureState(modelId).showSystemEditor ? 'btn-primary' : 'btn-secondary'"
+                  style="padding: 2px 8px; font-size: 11px;"
                   @click="ensureState(modelId).showSystemEditor = !ensureState(modelId).showSystemEditor"
                 >
-                  {{ ensureState(modelId).showSystemEditor ? '收起 ▲' : '✏️ 编辑 ▼' }}
+                  {{ ensureState(modelId).showSystemEditor ? '收起 ▲' : '📖 展开 / 编辑 ▼' }}
                 </button>
               </div>
             </div>
@@ -171,25 +171,8 @@
                 :value="getModelSystemPrompt(modelId)"
                 @input="onModelSystemInput(modelId, $event.target.value)"
                 placeholder="输入当前模型专属的 System Prompt..."
-                rows="4"
-                style="font-size: 12.5px; max-height: 220px; overflow-y: auto;"
+                style="font-size: 13px; line-height: 1.6; height: 280px; max-height: 42vh; min-height: 140px; overflow-y: auto; resize: vertical;"
               ></textarea>
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px;">
-                <span style="font-size: 11px; color: var(--text-muted);">💡 此处修改仅作用于 {{ getModelName(modelId) }}，可点击右侧按钮同步给其他模型</span>
-                <div style="display: flex; gap: 6px;">
-                  <button
-                    v-if="selectedModelIds.length > 1"
-                    class="btn btn-secondary btn-sm"
-                    style="padding: 3px 8px; font-size: 11px;"
-                    @click="syncSystemPromptToAll(getModelSystemPrompt(modelId), modelId)"
-                  >🔄 同步到所有模型</button>
-                  <button
-                    class="btn btn-primary btn-sm"
-                    style="padding: 3px 8px; font-size: 11px;"
-                    @click="ensureState(modelId).showSystemEditor = false"
-                  >完成</button>
-                </div>
-              </div>
             </div>
           </div>
 
@@ -464,9 +447,9 @@
           </div>
         </div>
 
-        <!-- System Prompt 底部面板（支持切换模型独立修改或一键同步） -->
-        <div v-if="activePanel === 'system'" style="margin-bottom: 10px; width: 100%; max-width: 860px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 12px; box-shadow: var(--shadow-md);">
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; flex-wrap: wrap; gap: 8px;">
+        <!-- System Prompt 底部悬浮弹出面板（不挤压对话流、两侧不留白底、支持大高度与全展开） -->
+        <div v-if="activePanel === 'system'" class="floating-input-panel" :class="{ 'full-width': panelFullWidth }">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
             <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
               <label class="form-label" style="margin: 0; margin-right: 4px;">📋 SYSTEM PROMPT:</label>
               <button
@@ -486,13 +469,25 @@
             </div>
             <div style="display: flex; align-items: center; gap: 6px;">
               <button
-                v-if="systemPanelTarget !== 'all' && selectedModelIds.length > 1"
+                v-if="systemPanelTarget !== 'all'"
                 class="btn btn-secondary btn-sm"
                 style="padding: 3px 8px; font-size: 11px;"
                 @click="syncSystemPromptToAll(currentBottomSystemPrompt, systemPanelTarget)"
                 title="将当前正在编辑的模型提示词同步覆盖到所有模型"
-              >🔄 一键同步当前到所有模型</button>
-              <button class="btn-icon btn-sm" @click="activePanel = null" style="width: 22px; height: 22px; font-size: 11px;">✕</button>
+              >🔄 同步当前到所有模型</button>
+              <button
+                class="btn btn-secondary btn-sm"
+                style="padding: 3px 8px; font-size: 11px;"
+                @click="panelFullHeight = !panelFullHeight"
+                title="切换高度限制，方便长提示词完整展开编辑"
+              >{{ panelFullHeight ? '↕ 恢复适中高' : '↕ 完全展开' }}</button>
+              <button
+                class="btn btn-secondary btn-sm"
+                style="padding: 3px 8px; font-size: 11px;"
+                @click="panelFullWidth = !panelFullWidth"
+                title="切换面板宽度"
+              >{{ panelFullWidth ? '↔ 居中宽屏' : '↔ 铺满全宽' }}</button>
+              <button class="btn-icon btn-sm" @click="activePanel = null" style="width: 24px; height: 24px; font-size: 12px;">✕</button>
             </div>
           </div>
           <textarea
@@ -500,40 +495,62 @@
             :value="currentBottomSystemPrompt"
             @input="onBottomSystemInput($event.target.value)"
             :placeholder="systemPanelTarget === 'all' ? '输入全局系统提示词（将实时同步给所有选中模型）...' : `正在独立编辑 ${getModelName(systemPanelTarget)} 的系统提示词...`"
-            style="max-height: 280px; overflow-y: auto; resize: vertical; min-height: 80px; font-size: 13px;"
+            :style="panelFullHeight
+              ? 'font-size: 13.5px; line-height: 1.6; height: calc(100vh - 250px); max-height: calc(100vh - 250px); min-height: 260px; overflow-y: auto; resize: vertical;'
+              : 'font-size: 13.5px; line-height: 1.6; height: 340px; max-height: calc(100vh - 260px); min-height: 180px; overflow-y: auto; resize: vertical;'"
           ></textarea>
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 11px; color: var(--text-muted);">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px; font-size: 11px; color: var(--text-muted);">
             <span v-if="systemPanelTarget === 'all'">💡 当前处于「全部同步」模式：输入内容会实时应用到所有已选模型。如需单独微调某模型，请点击上方对应模型按钮。</span>
             <span v-else>💡 当前正在单独修改 <b>{{ getModelName(systemPanelTarget) }}</b> 的提示词，其他模型不受影响。</span>
             <span>{{ currentBottomSystemPrompt.length }} 字符</span>
           </div>
         </div>
 
-        <!-- Variables -->
-        <div v-if="activePanel === 'variables'" style="margin-bottom: 10px; width: 100%; max-width: 860px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 12px; box-shadow: var(--shadow-md);">
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-            <label class="form-label" style="margin: 0;">变量 (VARIABLES) - JSON格式</label>
-            <button class="btn-icon btn-sm" @click="activePanel = null" style="width: 20px; height: 20px; font-size: 10px;">✕</button>
+        <!-- Variables 底部悬浮弹出面板 -->
+        <div v-if="activePanel === 'variables'" class="floating-input-panel" :class="{ 'full-width': panelFullWidth }">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+            <label class="form-label" style="margin: 0;">🔣 变量 (VARIABLES) - JSON格式</label>
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <button class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 11px;" @click="panelFullHeight = !panelFullHeight">
+                {{ panelFullHeight ? '↕ 恢复适中高' : '↕ 完全展开' }}
+              </button>
+              <button class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 11px;" @click="panelFullWidth = !panelFullWidth">
+                {{ panelFullWidth ? '↔ 居中宽屏' : '↔ 铺满全宽' }}
+              </button>
+              <button class="btn-icon btn-sm" @click="activePanel = null" style="width: 24px; height: 24px; font-size: 12px;">✕</button>
+            </div>
           </div>
           <textarea
             class="form-textarea"
             v-model="variablesStr"
             placeholder="输入 JSON 格式变量，例如: {&#34;name&#34;: &#34;世界&#34;}"
-            style="font-family: monospace; max-height: 260px; overflow-y: auto; resize: vertical; min-height: 60px;"
+            :style="panelFullHeight
+              ? 'font-family: monospace; font-size: 13px; height: calc(100vh - 250px); max-height: calc(100vh - 250px); min-height: 220px; overflow-y: auto; resize: vertical;'
+              : 'font-family: monospace; font-size: 13px; height: 280px; max-height: calc(100vh - 260px); min-height: 160px; overflow-y: auto; resize: vertical;'"
           ></textarea>
         </div>
 
-        <!-- Tools -->
-        <div v-if="activePanel === 'tools'" style="margin-bottom: 10px; width: 100%; max-width: 860px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 12px; box-shadow: var(--shadow-md);">
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-            <label class="form-label" style="margin: 0;">工具 (TOOLS) - JSON数组格式</label>
-            <button class="btn-icon btn-sm" @click="activePanel = null" style="width: 20px; height: 20px; font-size: 10px;">✕</button>
+        <!-- Tools 底部悬浮弹出面板 -->
+        <div v-if="activePanel === 'tools'" class="floating-input-panel" :class="{ 'full-width': panelFullWidth }">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+            <label class="form-label" style="margin: 0;">🛠️ 工具 (TOOLS) - JSON数组格式</label>
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <button class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 11px;" @click="panelFullHeight = !panelFullHeight">
+                {{ panelFullHeight ? '↕ 恢复适中高' : '↕ 加大高度' }}
+              </button>
+              <button class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 11px;" @click="panelFullWidth = !panelFullWidth">
+                {{ panelFullWidth ? '↔ 居中宽屏' : '↔ 铺满全宽' }}
+              </button>
+              <button class="btn-icon btn-sm" @click="activePanel = null" style="width: 24px; height: 24px; font-size: 12px;">✕</button>
+            </div>
           </div>
           <textarea
             class="form-textarea"
             v-model="toolsStr"
             placeholder="输入 JSON 格式工具数组，例如: [{&#34;type&#34;: &#34;function&#34;, ...}]"
-            style="font-family: monospace; max-height: 260px; overflow-y: auto; resize: vertical; min-height: 60px;"
+            :style="panelFullHeight
+              ? 'font-family: monospace; font-size: 13px; height: calc(100vh - 250px); max-height: calc(100vh - 250px); min-height: 260px; overflow-y: auto; resize: vertical;'
+              : 'font-family: monospace; font-size: 13px; height: 340px; max-height: calc(100vh - 260px); min-height: 180px; overflow-y: auto; resize: vertical;'"
           ></textarea>
         </div>
 
@@ -798,6 +815,8 @@ const variablesStr = ref('')
 const toolsStr = ref('')
 const activePanel = ref(null) // 'system' | 'variables' | 'tools' | null
 const systemPanelTarget = ref('all') // 'all' | modelId
+const panelFullHeight = ref(false)
+const panelFullWidth = ref(false)
 
 // 同步滚动与折叠控制
 const syncScrollEnabled = ref(true)
@@ -871,6 +890,7 @@ function ensureState(modelId) {
       messages: [], 
       systemPrompt: systemPrompt.value || '',
       showSystemEditor: false,
+      systemFullExpand: false,
       collapsedBeforeIdx: 0,
       streaming: false, 
       streamContent: '',
@@ -1222,6 +1242,14 @@ function findBestMatchInTarget(descriptor, targetMsgs) {
   return bestIdx
 }
 
+// 计算消息元素在滚动容器内的真实纵向偏移量（不受上方模型选择栏等外部面板展开影响）
+function getElementOffsetInContainer(container, el) {
+  if (!container || !el) return 0
+  const containerRect = container.getBoundingClientRect()
+  const elRect = el.getBoundingClientRect()
+  return container.scrollTop + (elRect.top - containerRect.top)
+}
+
 function onColumnScroll(modelId, event) {
   if (!syncScrollEnabled.value || isProgrammaticScroll) return
   if (activeScrollModelId.value && activeScrollModelId.value !== modelId) return
@@ -1237,18 +1265,20 @@ function onColumnScroll(modelId, event) {
   const msgEls = container.querySelectorAll('[data-msg-idx]')
   if (msgEls.length === 0) return
 
-  // 寻找当前视口顶部基准线处的消息元素
-  const containerScrollTop = container.scrollTop
+  // 寻找当前视口顶部基准线处的消息元素（基于真实可视矩形位置）
+  const containerRect = container.getBoundingClientRect()
   let anchorEl = msgEls[0]
   for (const el of msgEls) {
-    if (el.offsetTop + el.offsetHeight > containerScrollTop + 24) {
+    const elBottomInViewport = el.getBoundingClientRect().bottom - containerRect.top
+    if (elBottomInViewport > 20) {
       anchorEl = el
       break
     }
   }
 
   const sourceIdx = Number(anchorEl.dataset.msgIdx)
-  const offsetWithinMsg = containerScrollTop - anchorEl.offsetTop
+  const anchorTopInViewport = anchorEl.getBoundingClientRect().top - containerRect.top
+  const offsetWithinMsg = -anchorTopInViewport
   const offsetRatio = offsetWithinMsg / Math.max(1, anchorEl.offsetHeight)
 
   isProgrammaticScroll = true
@@ -1270,7 +1300,8 @@ function onColumnScroll(modelId, event) {
     if (targetIdx !== -1) {
       const targetEl = otherContainer.querySelector(`[data-msg-idx="${targetIdx}"]`)
       if (targetEl) {
-        otherContainer.scrollTop = targetEl.offsetTop + offsetRatio * targetEl.offsetHeight
+        const targetTop = getElementOffsetInContainer(otherContainer, targetEl)
+        otherContainer.scrollTop = Math.max(0, targetTop + offsetRatio * targetEl.offsetHeight)
       }
     }
   }
@@ -1283,8 +1314,8 @@ function alignOtherColumnsToMessage(sourceModelId, sourceIdx, showToastMsg = fal
   const sourceContainer = msgRefs[sourceModelId]
   const sourceEl = sourceContainer?.querySelector(`[data-msg-idx="${sourceIdx}"]`)
   const targetOffsetInViewport = sourceEl && sourceContainer
-    ? Math.max(16, Math.min(120, sourceEl.offsetTop - sourceContainer.scrollTop))
-    : 32
+    ? Math.max(16, Math.min(120, sourceEl.getBoundingClientRect().top - sourceContainer.getBoundingClientRect().top))
+    : 20
 
   isProgrammaticScroll = true
   for (const mId of selectedModelIds.value) {
@@ -1298,8 +1329,9 @@ function alignOtherColumnsToMessage(sourceModelId, sourceIdx, showToastMsg = fal
       const container = msgRefs[mId]
       const el = container?.querySelector(`[data-msg-idx="${matchIdx}"]`)
       if (container && el) {
+        const elTop = getElementOffsetInContainer(container, el)
         container.scrollTo({
-          top: Math.max(0, el.offsetTop - targetOffsetInViewport),
+          top: Math.max(0, elTop - targetOffsetInViewport),
           behavior: 'smooth'
         })
       }
@@ -1373,8 +1405,9 @@ function scrollToAnchorAll() {
       const container = msgRefs[mId]
       const el = container?.querySelector(`[data-msg-idx="${idx}"]`)
       if (container && el) {
+        const elTop = getElementOffsetInContainer(container, el)
         container.scrollTo({
-          top: Math.max(0, el.offsetTop - 36),
+          top: Math.max(0, elTop - 20),
           behavior: 'smooth'
         })
       }
@@ -1424,7 +1457,8 @@ async function regenerateFromAnchorSingle(modelId) {
     const container = msgRefs[modelId]
     const el = container?.querySelector(`[data-msg-idx="${idx}"]`)
     if (container && el) {
-      container.scrollTo({ top: Math.max(0, el.offsetTop - 36), behavior: 'smooth' })
+      const elTop = getElementOffsetInContainer(container, el)
+      container.scrollTo({ top: Math.max(0, elTop - 20), behavior: 'smooth' })
     }
   })
   await regenerateFrom(modelId, idx, false)
