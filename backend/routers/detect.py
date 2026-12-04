@@ -20,6 +20,7 @@ MAX_TOKENS = 100
 class DetectThinkingRequest(BaseModel):
     api_key_id: str
     model_name: str
+    api_format: Optional[str] = None
 
 
 class StepResult(BaseModel):
@@ -95,6 +96,63 @@ async def detect_thinking(data: DetectThinkingRequest, db: aiosqlite.Connection 
         raise HTTPException(status_code=404, detail="API Key 不存在或无权限")
 
     api_key = decrypt_key(key_row["encrypted_key"])
+    is_gemini = (
+        (data.api_format in ("gemini", "gemini_interactions"))
+        or (data.api_format is None and key_row["provider"] == "gemini")
+    )
+
+    if is_gemini:
+        from backend.services.llm.gemini import _resolve_interactions_url, INTERACTIONS_API_REVISION
+        gemini_url = _resolve_interactions_url(key_row["base_url"])
+        gemini_headers = {
+            "x-goog-api-key": api_key,
+            "Content-Type": "application/json",
+            "Api-Revision": INTERACTIONS_API_REVISION,
+        }
+        try:
+            async with httpx.AsyncClient(timeout=40.0) as client:
+                resp = await client.post(
+                    gemini_url,
+                    headers=gemini_headers,
+                    json={
+                        "model": data.model_name,
+                        "store": False,
+                        "input": [{"type": "user_input", "content": [{"type": "text", "text": TEST_PROMPT}]}],
+                        "generation_config": {"max_output_tokens": MAX_TOKENS, "thinking_summaries": "auto"},
+                    },
+                )
+            if resp.status_code != 200:
+                err_msg = f"HTTP {resp.status_code}"
+                try:
+                    ej = resp.json()
+                    if isinstance(ej, list) and ej and isinstance(ej[0], dict):
+                        ej = ej[0]
+                    if isinstance(ej, dict):
+                        err_msg = ej.get("error", {}).get("message", err_msg)
+                except Exception:
+                    pass
+                raise HTTPException(status_code=502, detail=f"Gemini 模型请求失败: {err_msg}")
+            resp_data = resp.json()
+            has_thought = any(
+                isinstance(s, dict) and s.get("type") == "thought"
+                for s in (resp_data.get("steps") or [])
+            )
+            model_lower = data.model_name.lower()
+            is_g4_or_38 = model_lower.startswith("gemini-4") or "gemini-3.8-flash" in model_lower
+            off_param = "low" if is_g4_or_38 else "minimal"
+            return DetectThinkingResponse(
+                thinking_default="on" if has_thought else "off",
+                thinking_off_param=off_param,
+                thinking_on_param="high",
+                details={
+                    "step1": {"desc": "Gemini Interactions API 默认探测", "status": 200, "has_reasoning": has_thought, "error": None},
+                },
+            )
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=f"Gemini 模型探测异常: {str(e)}")
+
     base_url = (key_row["base_url"] or "https://api.openai.com/v1").rstrip("/")
     url = f"{base_url}/chat/completions"
     headers = {

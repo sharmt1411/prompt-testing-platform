@@ -129,9 +129,34 @@
               </div>
               <input type="range" v-model.number="ensureState(modelId).config.top_p" min="0" max="1" step="0.05" style="width: 100%;" />
             </div>
-            <div style="display: flex; align-items: center; justify-content: space-between; color: var(--text-secondary);">
+            <div style="display: flex; align-items: center; justify-content: space-between; color: var(--text-secondary); margin-bottom: 10px;">
               <span>思考模式 (Thinking)</span>
               <div class="toggle" :class="{ active: ensureState(modelId).config.thinking }" @click="toggleModelThinking(modelId)"></div>
+            </div>
+            <!-- 按渠道展示思考强度快捷选项 -->
+            <div v-if="getThinkingEffortOptions(modelId).length > 0" style="margin-bottom: 10px;">
+              <div style="display: flex; justify-content: space-between; margin-bottom: 4px; color: var(--text-secondary);">
+                <span>{{ getThinkingEffortLabel(modelId) }}</span>
+              </div>
+              <select class="form-select" v-model="ensureState(modelId).config.thinking_effort" style="font-size: 12px; padding: 4px 8px;">
+                <option value="">跟随模型配置</option>
+                <option v-for="opt in getThinkingEffortOptions(modelId)" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+              </select>
+            </div>
+            <!-- 自定义请求参数 (JSON，测试时深度合并) -->
+            <div>
+              <div style="display: flex; justify-content: space-between; margin-bottom: 4px; color: var(--text-secondary);">
+                <span>自定义请求参数 (JSON)</span>
+                <span v-if="ensureState(modelId).config.extra_params_error" style="color: var(--danger); font-size: 11px;">格式错误</span>
+              </div>
+              <textarea
+                class="form-textarea"
+                v-model="ensureState(modelId).config.extra_params_text"
+                @input="validateModelExtraParams(modelId)"
+                :placeholder="getExtraParamsPlaceholder(modelId)"
+                rows="3"
+                style="font-family: monospace; font-size: 11px; line-height: 1.45; width: 100%; resize: vertical;"
+              ></textarea>
             </div>
           </div>
 
@@ -901,6 +926,11 @@ function ensureState(modelId) {
         temperature: defaultModel ? defaultModel.temperature : 1.0,
         top_p: defaultModel ? defaultModel.top_p : 1.0,
         thinking: defaultModel ? defaultModel.thinking : false,
+        thinking_effort: '',
+        extra_params_text: (defaultModel && defaultModel.extra_params && Object.keys(defaultModel.extra_params).length > 0)
+          ? JSON.stringify(defaultModel.extra_params, null, 2)
+          : '',
+        extra_params_error: '',
       }
     }
   }
@@ -1516,9 +1546,113 @@ function getModelDetail(id) {
 }
 
 // 思考模式切换（含兼容性检查提示）
+function getModelById(modelId) {
+  return allModels.value.find(m => m.id === modelId)
+}
+
+function getThinkingEffortLabel(modelId) {
+  const m = getModelById(modelId)
+  if (!m) return '思考强度'
+  if (m.api_format === 'gemini' || m.api_format === 'gemini_interactions') {
+    return '思考强度 (thinking_level)'
+  }
+  return '思考强度 (reasoning_effort)'
+}
+
+function getThinkingEffortOptions(modelId) {
+  const m = getModelById(modelId)
+  if (!m) return []
+  if (m.api_format === 'gemini' || m.api_format === 'gemini_interactions') {
+    const name = (m.model_name || '').toLowerCase()
+    const isG4Or38 = name.startsWith('gemini-4') || name.includes('gemini-3.8-flash')
+    const opts = []
+    if (!isG4Or38) {
+      opts.push({ value: 'minimal', label: 'minimal (近关闭)' })
+    }
+    opts.push(
+      { value: 'low', label: isG4Or38 ? 'low (Gemini 4 最低)' : 'low' },
+      { value: 'medium', label: 'medium' },
+      { value: 'high', label: 'high' },
+      { value: 'xhigh', label: 'xhigh (Hydrogen / Neon)' },
+    )
+    return opts
+  }
+  if (m.api_format === 'openai_chat' || m.api_format === 'openai_response') {
+    return [
+      { value: 'low', label: 'low' },
+      { value: 'medium', label: 'medium' },
+      { value: 'high', label: 'high' },
+    ]
+  }
+  return []
+}
+
+function getExtraParamsPlaceholder(modelId) {
+  const m = getModelById(modelId)
+  if (m && (m.api_format === 'gemini' || m.api_format === 'gemini_interactions')) {
+    return '{"generation_config": {"thinking_level": "medium", "max_output_tokens": 4096}}'
+  }
+  if (m && m.api_format === 'anthropic') {
+    return '{"thinking": {"type": "enabled", "budget_tokens": 4096}}'
+  }
+  return '{"reasoning_effort": "high", "max_tokens": 4096}'
+}
+
+function validateModelExtraParams(modelId) {
+  const state = ensureState(modelId)
+  const raw = (state.config.extra_params_text || '').trim()
+  if (!raw) {
+    state.config.extra_params_error = ''
+    return {}
+  }
+  try {
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      state.config.extra_params_error = '需为 JSON 对象'
+      return null
+    }
+    state.config.extra_params_error = ''
+    return parsed
+  } catch (e) {
+    state.config.extra_params_error = e.message
+    return null
+  }
+}
+
+function buildModelExtraParams(modelId) {
+  const state = ensureState(modelId)
+  const m = getModelById(modelId)
+  const result = {}
+
+  const effort = state.config.thinking_effort
+  if (effort && m) {
+    if (m.api_format === 'gemini' || m.api_format === 'gemini_interactions') {
+      result.generation_config = { thinking_level: effort }
+    } else if (m.api_format === 'openai_chat' || m.api_format === 'openai_response') {
+      result.reasoning_effort = effort
+    }
+  }
+
+  const parsedCustom = validateModelExtraParams(modelId)
+  if (parsedCustom === null) {
+    return null
+  }
+  for (const [k, v] of Object.entries(parsedCustom)) {
+    if (v && typeof v === 'object' && !Array.isArray(v) && result[k] && typeof result[k] === 'object' && !Array.isArray(result[k])) {
+      result[k] = { ...result[k], ...v }
+    } else {
+      result[k] = v
+    }
+  }
+  return Object.keys(result).length > 0 ? result : undefined
+}
+
 function getThinkingWarning(modelId, newThinkingState) {
   const model = allModels.value.find(m => m.id === modelId)
   if (!model) return null
+  if (model.api_format === 'gemini' || model.api_format === 'gemini_interactions') {
+    return null
+  }
 
   const param = newThinkingState ? model.thinking_on_param : model.thinking_off_param
 
@@ -1649,6 +1783,12 @@ async function streamResponse(modelId, targetIndex = null) {
     }))
 
   const configSource = useUnifiedConfig.value ? unifiedConfig : state.config;
+  const extraParamsPayload = buildModelExtraParams(modelId);
+  if (extraParamsPayload === null) {
+    showToast(`${getModelName(modelId)} 的自定义请求参数 JSON 格式有误，请检查后重试`, 'error');
+    state.streaming = false;
+    return;
+  }
 
   const shouldScroll = targetIndex === state.messages.length - 1;
   
@@ -1660,7 +1800,8 @@ async function streamResponse(modelId, targetIndex = null) {
     temperature: configSource.temperature,
     top_p: configSource.top_p,
     thinking: configSource.thinking,
-    tools: toolsArr || undefined
+    tools: toolsArr || undefined,
+    extra_params: extraParamsPayload
   }, {
     onReasoningToken(token) {
       if (state.messages[targetIndex]) {

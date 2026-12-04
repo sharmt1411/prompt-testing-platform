@@ -53,6 +53,8 @@ def parse_and_log_error(url: str, model: str, status_code: Optional[int], error_
     if error_text:
         try:
             err_json = json.loads(error_text)
+            if isinstance(err_json, list) and err_json and isinstance(err_json[0], dict):
+                err_json = err_json[0]
             if isinstance(err_json, dict):
                 if "error" in err_json:
                     err_obj = err_json["error"]
@@ -143,6 +145,8 @@ class OpenAIChatAdapter(BaseLLMAdapter):
             body["chat_template_kwargs"] = {"enable_thinking": self.thinking}
         elif param == "reasoning_object":
             body["reasoning"] = {"enabled": self.thinking}
+        elif param in ("reasoning_effort_low", "reasoning_effort_medium", "reasoning_effort_high"):
+            body["reasoning_effort"] = param.split("_")[-1]
         # param == "none" / "unknown" → 不发任何控制参数
             
         if stream:
@@ -153,7 +157,7 @@ class OpenAIChatAdapter(BaseLLMAdapter):
             body["tools"] = tools
             print(f"DEBUG _build_body: added tools to body: {body['tools']}")
             
-        return body
+        return self._apply_extra_params(body)
 
     async def chat(self, messages: List[ChatMessage], tools: Optional[List[dict]] = None) -> ChatResponse:
         """非流式对话"""

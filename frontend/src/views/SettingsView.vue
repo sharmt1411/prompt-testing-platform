@@ -157,7 +157,7 @@
           </div>
           <div class="form-group">
             <label class="form-label">Base URL（可选）</label>
-            <input class="form-input" v-model="keyForm.base_url" placeholder="https://api.openai.com/v1" />
+            <input class="form-input" v-model="keyForm.base_url" :placeholder="keyForm.provider === 'gemini' ? 'https://generativelanguage.googleapis.com/v1beta/interactions' : 'https://api.openai.com/v1'" />
           </div>
           <div class="form-group" v-if="isAdmin">
             <label class="form-label" style="display: flex; align-items: center; gap: 8px;">
@@ -187,22 +187,23 @@
           </div>
           <div class="form-group">
             <label class="form-label">关联 API Key</label>
-            <select class="form-select" v-model="modelForm.api_key_id">
+            <select class="form-select" v-model="modelForm.api_key_id" @change="onModelKeyChange">
               <option v-for="key in keys" :key="key.id" :value="key.id">{{ key.name }} ({{ key.provider }})</option>
             </select>
           </div>
           <div class="form-group">
             <label class="form-label">API 格式</label>
-            <select class="form-select" v-model="modelForm.api_format">
+            <select class="form-select" v-model="modelForm.api_format" @change="onModelFormatChange">
               <option value="openai_chat">OpenAI Chat</option>
               <option value="openai_response">OpenAI Response</option>
-              <option value="gemini">Gemini</option>
+              <option value="gemini">Gemini (Interactions API)</option>
+              <option value="gemini_legacy">Gemini (旧版 generateContent)</option>
               <option value="anthropic">Anthropic</option>
             </select>
           </div>
           <div class="form-group">
             <label class="form-label">模型名称</label>
-            <input class="form-input" v-model="modelForm.model_name" placeholder="例如：gpt-4o, claude-sonnet-4-20250514" />
+            <input class="form-input" v-model="modelForm.model_name" placeholder="例如：gemini-4-hydrogen, gpt-4o, claude-sonnet-4-20250514" />
           </div>
           <div class="form-group">
             <label class="form-label">温度 ({{ modelForm.temperature }})</label>
@@ -241,9 +242,9 @@
               </button>
             </div>
 
-            <!-- 提示说明 -->
+            <!-- 提示说明（按渠道展示不同说明） -->
             <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 10px; line-height: 1.5;">
-              💡 可点击「自动检测」识别参数支持，也可在下方手动选择开启/关闭思考时下发的参数格式。
+              {{ thinkingChannelHint }}
             </div>
 
             <!-- 检测步骤进度 -->
@@ -262,7 +263,7 @@
               </div>
             </div>
 
-            <!-- 参数手动选择表单 -->
+            <!-- 参数手动选择表单（按渠道动态过滤选项） -->
             <div style="display: flex; flex-direction: column; gap: 10px;">
               <div class="form-group" style="margin-bottom: 0;">
                 <label class="form-label" style="font-size: 12px; margin-bottom: 4px;">默认思考状态</label>
@@ -276,27 +277,32 @@
               <div class="form-group" style="margin-bottom: 0;">
                 <label class="form-label" style="font-size: 12px; margin-bottom: 4px;">开启思考参数格式 (thinking_on_param)</label>
                 <select class="form-select" v-model="modelForm.thinking_on_param" style="font-size: 13px;">
-                  <option value="unknown">未配置 / 未检测 (不带控制参数)</option>
-                  <option value="none">无需参数 / 不支持 (不带控制参数)</option>
-                  <option value="thinking_object">thinking 对象格式 ({"thinking": {"type": "enabled"}})</option>
-                  <option value="enable_thinking_bool">enable_thinking 布尔 ({"enable_thinking": true})</option>
-                  <option value="chat_template_kwargs">chat_template_kwargs ({"chat_template_kwargs": {"enable_thinking": true}})</option>
-                  <option value="reasoning_object">reasoning 对象格式 ({"reasoning": {"enabled": true}})</option>
+                  <option v-for="opt in thinkingOnOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
                 </select>
               </div>
 
               <div class="form-group" style="margin-bottom: 0;">
                 <label class="form-label" style="font-size: 12px; margin-bottom: 4px;">关闭思考参数格式 (thinking_off_param)</label>
                 <select class="form-select" v-model="modelForm.thinking_off_param" style="font-size: 13px;">
-                  <option value="unknown">未配置 / 未检测 (不带控制参数)</option>
-                  <option value="none">无需参数 / 不支持 (不带控制参数)</option>
-                  <option value="thinking_object">thinking 对象格式 ({"thinking": {"type": "disabled"}})</option>
-                  <option value="enable_thinking_bool">enable_thinking 布尔 ({"enable_thinking": false})</option>
-                  <option value="chat_template_kwargs">chat_template_kwargs ({"chat_template_kwargs": {"enable_thinking": false}})</option>
-                  <option value="reasoning_object">reasoning 对象格式 ({"reasoning": {"enabled": false}})</option>
+                  <option v-for="opt in thinkingOffOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
                 </select>
               </div>
             </div>
+          </div>
+
+          <!-- 自定义请求参数 (JSON) -->
+          <div style="border: 1px solid var(--border-color); border-radius: 8px; padding: 14px; background: var(--bg-tertiary); margin-top: 12px;">
+            <div style="font-size: 13px; font-weight: 600; color: var(--text-color); margin-bottom: 6px;">🧩 自定义请求参数（JSON，深度合并到请求体）</div>
+            <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 8px; line-height: 1.5;">
+              可选。每次调用该模型时会自动深度合并到请求体（嵌套对象会递归合并，字段设为 <code>null</code> 可移除默认字段）。
+            </div>
+            <textarea
+              class="form-textarea"
+              v-model="modelForm.extra_params_text"
+              :placeholder="extraParamsPlaceholder"
+              rows="4"
+              style="font-family: monospace; font-size: 12px; line-height: 1.5;"
+            ></textarea>
           </div>
         </div>
         <div class="modal-footer">
@@ -333,7 +339,8 @@ const globalSettings = reactive({ similarity_threshold: 0.9 })
 const formatMap = {
   openai_chat: 'OpenAI Chat',
   openai_response: 'OpenAI Response',
-  gemini: 'Gemini',
+  gemini: 'Gemini (Interactions)',
+  gemini_legacy: 'Gemini (旧版)',
   anthropic: 'Anthropic',
 }
 
@@ -391,7 +398,9 @@ const editingModel = ref(null)
 const modelForm = reactive({
   name: '', api_key_id: '', api_format: 'openai_chat',
   model_name: '', temperature: 1.0, top_p: 1.0, thinking: false,
-  thinking_default: 'unknown', thinking_off_param: 'unknown', thinking_on_param: 'unknown', is_shared: false
+  thinking_default: 'unknown', thinking_off_param: 'unknown', thinking_on_param: 'unknown',
+  extra_params_text: '',
+  is_shared: false
 })
 
 const createInitialSteps = (done = false) => [
@@ -409,6 +418,122 @@ const detectSteps = ref(createInitialSteps())
 
 const canDetect = computed(() => !!modelForm.api_key_id && !!modelForm.model_name)
 
+const thinkingChannelHint = computed(() => {
+  if (modelForm.api_format === 'gemini' || modelForm.api_format === 'gemini_interactions') {
+    return '💡 Gemini Interactions API 通过 generation_config.thinking_level 控制思考深度。Gemini 4 与 3.8 Flash 最低档为 low（不可完全关闭）；3.5/3.6 Flash/Lite 支持 minimal。'
+  }
+  if (modelForm.api_format === 'gemini_legacy') {
+    return '💡 旧版 generateContent 接口不在此处自动下发思考参数，如需控制请在下方「自定义请求参数」中设置 generationConfig.thinkingConfig。'
+  }
+  if (modelForm.api_format === 'anthropic') {
+    return '💡 Anthropic 渠道选择 thinking 对象格式后，开启思考将下发 {"thinking": {"type": "enabled", "budget_tokens": 4096}}，可通过下方自定义请求参数调整 budget_tokens。'
+  }
+  return '💡 可点击「自动检测」识别参数支持，也可手动选择 OpenAI 兼容的思考控制参数或 reasoning_effort。'
+})
+
+const thinkingOnOptions = computed(() => {
+  if (modelForm.api_format === 'gemini' || modelForm.api_format === 'gemini_interactions') {
+    return [
+      { value: 'unknown', label: '模型默认档位（如 Hydrogen 默认 high）' },
+      { value: 'low', label: 'thinking_level: low（最快、最少思考）' },
+      { value: 'medium', label: 'thinking_level: medium（均衡）' },
+      { value: 'high', label: 'thinking_level: high（深度推理）' },
+      { value: 'xhigh', label: 'thinking_level: xhigh（最深推理，仅 Hydrogen / Neon）' },
+    ]
+  }
+  if (modelForm.api_format === 'gemini_legacy') {
+    return [
+      { value: 'unknown', label: '不带控制参数（通过自定义请求参数设置）' },
+      { value: 'none', label: '无需参数' },
+    ]
+  }
+  if (modelForm.api_format === 'anthropic') {
+    return [
+      { value: 'unknown', label: '未配置（不带控制参数）' },
+      { value: 'none', label: '无需参数 / 不支持' },
+      { value: 'thinking_object', label: 'thinking 对象格式 ({"thinking": {"type": "enabled", "budget_tokens": 4096}})' },
+    ]
+  }
+  return [
+    { value: 'unknown', label: '未配置 / 未检测 (不带控制参数)' },
+    { value: 'none', label: '无需参数 / 不支持 (不带控制参数)' },
+    { value: 'thinking_object', label: 'thinking 对象格式 ({"thinking": {"type": "enabled"}})' },
+    { value: 'enable_thinking_bool', label: 'enable_thinking 布尔 ({"enable_thinking": true})' },
+    { value: 'chat_template_kwargs', label: 'chat_template_kwargs ({"chat_template_kwargs": {"enable_thinking": true}})' },
+    { value: 'reasoning_object', label: 'reasoning 对象格式 ({"reasoning": {"enabled": true}})' },
+    { value: 'reasoning_effort_low', label: 'reasoning_effort: low' },
+    { value: 'reasoning_effort_medium', label: 'reasoning_effort: medium' },
+    { value: 'reasoning_effort_high', label: 'reasoning_effort: high' },
+  ]
+})
+
+const thinkingOffOptions = computed(() => {
+  if (modelForm.api_format === 'gemini' || modelForm.api_format === 'gemini_interactions') {
+    return [
+      { value: 'unknown', label: '自动最低档（Gemini 4 自动 low / 3.5-3.6 自动 minimal）' },
+      { value: 'minimal', label: 'thinking_level: minimal（仅 3.5/3.6 Flash/Lite）' },
+      { value: 'low', label: 'thinking_level: low（Gemini 4 最低档）' },
+      { value: 'medium', label: 'thinking_level: medium' },
+    ]
+  }
+  if (modelForm.api_format === 'gemini_legacy') {
+    return [
+      { value: 'unknown', label: '不带控制参数（通过自定义请求参数设置）' },
+      { value: 'none', label: '无需参数' },
+    ]
+  }
+  if (modelForm.api_format === 'anthropic') {
+    return [
+      { value: 'unknown', label: '未配置（不带控制参数）' },
+      { value: 'none', label: '无需参数 / 不支持' },
+      { value: 'thinking_object', label: 'thinking 对象格式 ({"thinking": {"type": "disabled"}})' },
+    ]
+  }
+  return [
+    { value: 'unknown', label: '未配置 / 未检测 (不带控制参数)' },
+    { value: 'none', label: '无需参数 / 不支持 (不带控制参数)' },
+    { value: 'thinking_object', label: 'thinking 对象格式 ({"thinking": {"type": "disabled"}})' },
+    { value: 'enable_thinking_bool', label: 'enable_thinking 布尔 ({"enable_thinking": false})' },
+    { value: 'chat_template_kwargs', label: 'chat_template_kwargs ({"chat_template_kwargs": {"enable_thinking": false}})' },
+    { value: 'reasoning_object', label: 'reasoning 对象格式 ({"reasoning": {"enabled": false}})' },
+    { value: 'reasoning_effort_low', label: 'reasoning_effort: low' },
+  ]
+})
+
+const extraParamsPlaceholder = computed(() => {
+  if (modelForm.api_format === 'gemini' || modelForm.api_format === 'gemini_interactions') {
+    return '例如：\n{\n  "generation_config": {\n    "thinking_level": "medium",\n    "max_output_tokens": 8192\n  }\n}'
+  }
+  if (modelForm.api_format === 'anthropic') {
+    return '例如：\n{\n  "max_tokens": 8192,\n  "thinking": {"type": "enabled", "budget_tokens": 4096}\n}'
+  }
+  return '例如：\n{\n  "reasoning_effort": "high",\n  "max_tokens": 4096\n}'
+})
+
+function onModelFormatChange() {
+  const validOn = thinkingOnOptions.value.map(o => o.value)
+  const validOff = thinkingOffOptions.value.map(o => o.value)
+  if (!validOn.includes(modelForm.thinking_on_param)) {
+    modelForm.thinking_on_param = 'unknown'
+  }
+  if (!validOff.includes(modelForm.thinking_off_param)) {
+    modelForm.thinking_off_param = 'unknown'
+  }
+}
+
+function onModelKeyChange() {
+  const selectedKey = keys.value.find(k => k.id === modelForm.api_key_id)
+  if (!selectedKey) return
+  if (selectedKey.provider === 'gemini') {
+    modelForm.api_format = 'gemini'
+  } else if (selectedKey.provider === 'anthropic') {
+    modelForm.api_format = 'anthropic'
+  } else if (selectedKey.provider === 'openai') {
+    modelForm.api_format = 'openai_chat'
+  }
+  onModelFormatChange()
+}
+
 function closeModelModal() {
   showModelModal.value = false
   editingModel.value = null
@@ -418,7 +543,9 @@ function closeModelModal() {
   Object.assign(modelForm, {
     name: '', api_key_id: keys.value[0]?.id || '', api_format: 'openai_chat',
     model_name: '', temperature: 1.0, top_p: 1.0, thinking: false,
-    thinking_default: 'unknown', thinking_off_param: 'unknown', thinking_on_param: 'unknown', is_shared: false
+    thinking_default: 'unknown', thinking_off_param: 'unknown', thinking_on_param: 'unknown',
+    extra_params_text: '',
+    is_shared: false
   })
 }
 
@@ -427,6 +554,7 @@ function editModel(model) {
   detecting.value = false
   detectDone.value = model.thinking_default !== 'unknown'
   detectSteps.value = createInitialSteps(detectDone.value)
+  const hasExtra = model.extra_params && Object.keys(model.extra_params).length > 0
   Object.assign(modelForm, {
     name: model.name, api_key_id: model.api_key_id, api_format: model.api_format,
     model_name: model.model_name, temperature: model.temperature,
@@ -434,6 +562,7 @@ function editModel(model) {
     thinking_default: model.thinking_default || 'unknown',
     thinking_off_param: model.thinking_off_param || 'unknown',
     thinking_on_param: model.thinking_on_param || 'unknown',
+    extra_params_text: hasExtra ? JSON.stringify(model.extra_params, null, 2) : '',
     is_shared: !!model.is_shared
   })
   showModelModal.value = true
@@ -455,6 +584,7 @@ async function runDetection() {
     const result = await api.detectThinking({
       api_key_id: modelForm.api_key_id,
       model_name: modelForm.model_name,
+      api_format: modelForm.api_format,
     })
 
     // 更新表单结果
@@ -534,6 +664,14 @@ function thinkingParamLabel(val, direction, thinkingDefault) {
     enable_thinking_bool: 'enable_thinking 布尔',
     chat_template_kwargs: 'chat_template_kwargs',
     reasoning_object: 'reasoning 对象',
+    reasoning_effort_low: 'reasoning_effort: low',
+    reasoning_effort_medium: 'reasoning_effort: medium',
+    reasoning_effort_high: 'reasoning_effort: high',
+    minimal: 'thinking_level: minimal',
+    low: 'thinking_level: low',
+    medium: 'thinking_level: medium',
+    high: 'thinking_level: high',
+    xhigh: 'thinking_level: xhigh',
     unknown: '未配置',
   }[val] || val
 }
@@ -564,12 +702,29 @@ function thinkingParamColor(val, direction, thinkingDefault) {
 }
 
 async function saveModel() {
+  let extra_params = {}
+  const rawExtra = (modelForm.extra_params_text || '').trim()
+  if (rawExtra) {
+    try {
+      const parsed = JSON.parse(rawExtra)
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        showToast('自定义请求参数必须是 JSON 对象（例如 {"max_tokens": 4096}）', 'error')
+        return
+      }
+      extra_params = parsed
+    } catch (e) {
+      showToast('自定义请求参数 JSON 格式有误: ' + e.message, 'error')
+      return
+    }
+  }
+  const payload = { ...modelForm, extra_params }
+  delete payload.extra_params_text
   try {
     if (editingModel.value) {
-      await api.updateModel(editingModel.value.id, { ...modelForm })
+      await api.updateModel(editingModel.value.id, payload)
       showToast('模型配置已更新')
     } else {
-      await api.createModel({ ...modelForm })
+      await api.createModel(payload)
       showToast('模型已添加')
     }
     closeModelModal()

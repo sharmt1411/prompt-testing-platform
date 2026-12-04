@@ -18,9 +18,9 @@ from backend.models.conversation import (
     ConversationListItem, MessageData,
 )
 from backend.utils.crypto import decrypt_key
-from backend.services.llm.base import ChatMessage
+from backend.services.llm.base import ChatMessage, deep_merge_dict
 from backend.services.llm.openai_chat import OpenAIChatAdapter
-from backend.services.llm.gemini import GeminiAdapter
+from backend.services.llm.gemini import GeminiAdapter, GeminiLegacyAdapter
 from backend.services.llm.anthropic import AnthropicAdapter
 
 router = APIRouter(prefix="/api", tags=["Chat"])
@@ -32,7 +32,8 @@ async def get_llm_adapter(
     current_user_id: str,
     override_temp: float = None,
     override_top_p: float = None,
-    override_thinking: bool = None
+    override_thinking: bool = None,
+    override_extra_params: dict = None,
 ):
     """根据模型 ID 创建对应的 LLM 适配器"""
     cursor = await db.execute("SELECT * FROM models WHERE id = ? AND (user_id = ? OR is_shared = 1)", (model_id, current_user_id))
@@ -49,6 +50,18 @@ async def get_llm_adapter(
     base_url = api_key_row["base_url"]
     api_format = model["api_format"]
 
+    # 合并模型级持久化 extra_params 与测试期临时 override_extra_params
+    merged_extra_params = {}
+    if "extra_params" in model.keys() and model["extra_params"]:
+        try:
+            parsed = json.loads(model["extra_params"])
+            if isinstance(parsed, dict):
+                merged_extra_params = parsed
+        except Exception:
+            pass
+    if isinstance(override_extra_params, dict) and override_extra_params:
+        deep_merge_dict(merged_extra_params, override_extra_params)
+
     adapter_kwargs = {
         "api_key": api_key,
         "model_name": model["model_name"],
@@ -58,6 +71,7 @@ async def get_llm_adapter(
         "thinking": override_thinking if override_thinking is not None else bool(model["thinking"]),
         "thinking_off_param": model["thinking_off_param"] or "unknown",
         "thinking_on_param": model["thinking_on_param"] or "unknown",
+        "extra_params": merged_extra_params,
     }
 
     if api_format == "openai_chat":
@@ -65,8 +79,10 @@ async def get_llm_adapter(
     # 后续阶段支持更多格式
     # elif api_format == "openai_response":
     #     return OpenAIResponseAdapter(**adapter_kwargs)
-    elif api_format == "gemini":
+    elif api_format in ("gemini", "gemini_interactions"):
         return GeminiAdapter(**adapter_kwargs)
+    elif api_format == "gemini_legacy":
+        return GeminiLegacyAdapter(**adapter_kwargs)
     elif api_format == "anthropic":
         return AnthropicAdapter(**adapter_kwargs)
     else:
@@ -78,7 +94,7 @@ async def chat_send(data: ChatSendRequest, db: aiosqlite.Connection = Depends(ge
     """
     发送消息并获取流式响应（SSE）
     """
-    adapter = await get_llm_adapter(data.model_id, db, current_user["id"], data.temperature, data.top_p, data.thinking)
+    adapter = await get_llm_adapter(data.model_id, db, current_user["id"], data.temperature, data.top_p, data.thinking, data.extra_params)
     messages = [ChatMessage(role=m.role, content=m.content if m.content is not None else "", reasoning_content=m.reasoning_content, tool_calls=m.tool_calls, tool_call_id=m.tool_call_id, name=m.name) for m in data.messages]
 
     async def event_stream():
@@ -115,7 +131,7 @@ async def chat_send(data: ChatSendRequest, db: aiosqlite.Connection = Depends(ge
 @router.post("/chat/regenerate")
 async def chat_regenerate(data: RegenerateRequest, db: aiosqlite.Connection = Depends(get_db), current_user: dict = Depends(get_current_user)):
     """从指定节点重新生成（流式 SSE）"""
-    adapter = await get_llm_adapter(data.model_id, db, current_user["id"], data.temperature, data.top_p, data.thinking)
+    adapter = await get_llm_adapter(data.model_id, db, current_user["id"], data.temperature, data.top_p, data.thinking, data.extra_params)
     messages = [ChatMessage(role=m.role, content=m.content if m.content is not None else "", reasoning_content=m.reasoning_content, tool_calls=m.tool_calls, tool_call_id=m.tool_call_id, name=m.name) for m in data.messages]
 
     async def event_stream():

@@ -2,7 +2,7 @@
 模型配置数据模型
 """
 from pydantic import BaseModel
-from typing import Optional
+from typing import Optional, Dict, Any
 
 
 class ModelConfigCreate(BaseModel):
@@ -15,7 +15,8 @@ class ModelConfigCreate(BaseModel):
     thinking: bool = False
     thinking_default: str = "unknown"    # unknown / on / off
     thinking_off_param: str = "unknown"  # unknown / none / thinking_object / enable_thinking_bool / chat_template_kwargs / reasoning_object
-    thinking_on_param: str = "unknown"   # unknown / none / thinking_object / enable_thinking_bool / chat_template_kwargs / reasoning_object
+    thinking_on_param: str = "unknown"   # unknown / none / thinking_object / enable_thinking_bool / chat_template_kwargs / reasoning_object / low / medium / high / xhigh
+    extra_params: Optional[Dict[str, Any]] = None
     is_shared: Optional[int] = 0
 
 class ModelConfigUpdate(BaseModel):
@@ -29,6 +30,7 @@ class ModelConfigUpdate(BaseModel):
     thinking_default: Optional[str] = None
     thinking_off_param: Optional[str] = None
     thinking_on_param: Optional[str] = None
+    extra_params: Optional[Dict[str, Any]] = None
     is_shared: Optional[int] = None
 
 class ModelConfigResponse(BaseModel):
@@ -45,5 +47,6 @@ class ModelConfigResponse(BaseModel):
     thinking_default: str
     thinking_off_param: str
     thinking_on_param: str
+    extra_params: Dict[str, Any] = {}
     created_at: str
     updated_at: str

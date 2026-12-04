@@ -90,7 +90,14 @@ class AnthropicAdapter(BaseLLMAdapter):
             if anthropic_tools:
                 body["tools"] = anthropic_tools
 
-        return body
+        param = self.thinking_on_param if self.thinking else self.thinking_off_param
+        if param == "thinking_object":
+            if self.thinking:
+                body["thinking"] = {"type": "enabled", "budget_tokens": 4096}
+            else:
+                body["thinking"] = {"type": "disabled"}
+
+        return self._apply_extra_params(body)
 
     async def chat(self, messages: List[ChatMessage], tools: Optional[List[dict]] = None) -> ChatResponse:
         url = f"{self.base_url}/messages"

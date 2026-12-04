@@ -2,7 +2,7 @@
 对话数据模型
 """
 from pydantic import BaseModel
-from typing import Optional, List
+from typing import Optional, List, Dict, Any
 
 
 class MessageData(BaseModel):
@@ -22,6 +22,7 @@ class ChatSendRequest(BaseModel):
     top_p: Optional[float] = None
     thinking: Optional[bool] = None
     tools: Optional[list] = None
+    extra_params: Optional[Dict[str, Any]] = None
 
 
 class MessageUpdate(BaseModel):
@@ -40,6 +41,7 @@ class RegenerateRequest(BaseModel):
     top_p: Optional[float] = None
     thinking: Optional[bool] = None
     tools: Optional[list] = None
+    extra_params: Optional[Dict[str, Any]] = None
 
 
 class ConversationCreate(BaseModel):

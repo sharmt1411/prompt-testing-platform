@@ -68,6 +68,7 @@ async def init_db():
                 thinking_default TEXT DEFAULT 'unknown',
                 thinking_off_param TEXT DEFAULT 'unknown',
                 thinking_on_param TEXT DEFAULT 'unknown',
+                extra_params TEXT DEFAULT '{}',
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 FOREIGN KEY (api_key_id) REFERENCES api_keys(id) ON DELETE CASCADE
@@ -192,6 +193,10 @@ async def init_db():
             pass
         try:
             await db.execute("ALTER TABLE models ADD COLUMN thinking_on_param TEXT DEFAULT 'unknown'")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE models ADD COLUMN extra_params TEXT DEFAULT '{}'")
         except Exception:
             pass
 

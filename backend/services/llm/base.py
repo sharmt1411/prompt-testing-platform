@@ -2,9 +2,23 @@
 LLM 适配器基类
 """
 from abc import ABC, abstractmethod
-from typing import AsyncGenerator, List, Dict, Optional
+from typing import AsyncGenerator, List, Dict, Optional, Any
 from dataclasses import dataclass, field
 import time
+
+
+def deep_merge_dict(base: dict, override: dict) -> dict:
+    """递归深度合并字典：嵌套 dict 合并，值为 None 时删除对应键，其余直接覆盖"""
+    if not isinstance(override, dict):
+        return base
+    for k, v in override.items():
+        if v is None:
+            base.pop(k, None)
+        elif isinstance(v, dict) and isinstance(base.get(k), dict):
+            deep_merge_dict(base[k], v)
+        else:
+            base[k] = v
+    return base
 
 
 @dataclass
@@ -58,6 +72,7 @@ class BaseLLMAdapter(ABC):
         thinking: bool = False,
         thinking_off_param: str = "unknown",
         thinking_on_param: str = "unknown",
+        extra_params: Optional[Dict[str, Any]] = None,
     ):
         self.api_key = api_key
         self.model_name = model_name
@@ -67,6 +82,13 @@ class BaseLLMAdapter(ABC):
         self.thinking = thinking
         self.thinking_off_param = thinking_off_param
         self.thinking_on_param = thinking_on_param
+        self.extra_params = extra_params if isinstance(extra_params, dict) else {}
+
+    def _apply_extra_params(self, body: dict) -> dict:
+        """将自定义请求参数深度合并到请求体中"""
+        if self.extra_params:
+            deep_merge_dict(body, self.extra_params)
+        return body
 
     @abstractmethod
     async def chat(self, messages: List[ChatMessage], tools: Optional[List[Dict]] = None) -> ChatResponse:

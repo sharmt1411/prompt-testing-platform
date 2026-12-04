@@ -10,3 +10,4 @@ python-multipart
 sse-starlette
 PyJWT
 bcrypt
+google-genai

@@ -1,6 +1,7 @@
 """
 模型配置管理路由
 """
+import json
 import uuid
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
@@ -11,6 +12,18 @@ from backend.models.model_config import ModelConfigCreate, ModelConfigUpdate, Mo
 from backend.utils.auth import get_current_user
 
 router = APIRouter(prefix="/api/models", tags=["Models"])
+
+
+def _parse_extra_params(raw) -> dict:
+    if not raw:
+        return {}
+    if isinstance(raw, dict):
+        return raw
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        return {}
 
 
 @router.get("", response_model=list[ModelConfigResponse])
@@ -36,6 +49,7 @@ async def list_models(db: aiosqlite.Connection = Depends(get_db), current_user: 
             thinking_default=row["thinking_default"] or "unknown",
             thinking_off_param=row["thinking_off_param"] or "unknown",
             thinking_on_param=row["thinking_on_param"] or "unknown",
+            extra_params=_parse_extra_params(row["extra_params"] if "extra_params" in row.keys() else None),
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
@@ -55,15 +69,17 @@ async def create_model(data: ModelConfigCreate, db: aiosqlite.Connection = Depen
     now = datetime.now(timezone.utc).isoformat()
     
     is_shared = data.is_shared if current_user.get("role") == "admin" else 0
+    extra_params = data.extra_params if isinstance(data.extra_params, dict) else {}
 
     await db.execute(
         """INSERT INTO models
            (id, user_id, is_shared, name, api_key_id, api_format, model_name, temperature, top_p, thinking,
-            thinking_default, thinking_off_param, thinking_on_param, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            thinking_default, thinking_off_param, thinking_on_param, extra_params, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (model_id, current_user["id"], is_shared, data.name, data.api_key_id, data.api_format, data.model_name,
          data.temperature, data.top_p, int(data.thinking),
          data.thinking_default, data.thinking_off_param, data.thinking_on_param,
+         json.dumps(extra_params, ensure_ascii=False),
          now, now),
     )
     await db.commit()
@@ -82,6 +98,7 @@ async def create_model(data: ModelConfigCreate, db: aiosqlite.Connection = Depen
         thinking_default=data.thinking_default,
         thinking_off_param=data.thinking_off_param,
         thinking_on_param=data.thinking_on_param,
+        extra_params=extra_params,
         created_at=now,
         updated_at=now,
     )
@@ -109,6 +126,8 @@ async def update_model(model_id: str, data: ModelConfigUpdate, db: aiosqlite.Con
     thinking_default = data.thinking_default if data.thinking_default is not None else (row["thinking_default"] or "unknown")
     thinking_off_param = data.thinking_off_param if data.thinking_off_param is not None else (row["thinking_off_param"] or "unknown")
     thinking_on_param = data.thinking_on_param if data.thinking_on_param is not None else (row["thinking_on_param"] or "unknown")
+    existing_extra = _parse_extra_params(row["extra_params"] if "extra_params" in row.keys() else None)
+    extra_params = data.extra_params if data.extra_params is not None else existing_extra
     
     is_shared = row["is_shared"]
     if data.is_shared is not None and current_user.get("role") == "admin":
@@ -117,10 +136,12 @@ async def update_model(model_id: str, data: ModelConfigUpdate, db: aiosqlite.Con
     await db.execute(
         """UPDATE models
            SET name=?, api_key_id=?, api_format=?, model_name=?, temperature=?, top_p=?, thinking=?,
-               thinking_default=?, thinking_off_param=?, thinking_on_param=?, is_shared=?, updated_at=?
+               thinking_default=?, thinking_off_param=?, thinking_on_param=?, extra_params=?, is_shared=?, updated_at=?
            WHERE id=?""",
         (name, api_key_id, api_format, model_name, temperature, top_p, int(thinking),
-         thinking_default, thinking_off_param, thinking_on_param, is_shared, now, model_id),
+         thinking_default, thinking_off_param, thinking_on_param,
+         json.dumps(extra_params, ensure_ascii=False),
+         is_shared, now, model_id),
     )
     await db.commit()
 
@@ -138,6 +159,7 @@ async def update_model(model_id: str, data: ModelConfigUpdate, db: aiosqlite.Con
         thinking_default=thinking_default,
         thinking_off_param=thinking_off_param,
         thinking_on_param=thinking_on_param,
+        extra_params=extra_params,
         created_at=row["created_at"],
         updated_at=now,
     )
